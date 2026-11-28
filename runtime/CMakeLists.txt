@@ -662,7 +662,7 @@ if(TARGET aurora::core)
     if(MH3_BUILD_VITA_TEXTURE_PACKER)
       find_file(MH3_STB_DXT_HEADER stb_dxt.h
         HINTS ENV STB_INCLUDE_DIR
-        PATHS "${CMAKE_CURRENT_SOURCE_DIR}/../../Vita3K/external/stb" /usr/include/stb
+        PATHS "${CMAKE_CURRENT_SOURCE_DIR}/.."
         DOC "External upstream stb_dxt.h for offline measured BC4/BC5 encoding")
       if(NOT MH3_STB_DXT_HEADER OR NOT EXISTS "${MH3_STB_DXT_HEADER}")
         message(FATAL_ERROR "Offline texture packer needs MH3_STB_DXT_HEADER; set its FILEPATH or disable MH3_BUILD_VITA_TEXTURE_PACKER")

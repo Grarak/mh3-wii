@@ -13,6 +13,6 @@ cmake -S runtime -B "$MH3_BUILD_DIR" -G Ninja "${MH3_CROSS_ARGS[@]}" \
   -DFETCHCONTENT_BASE_DIR="$PWD/build/aurora-$MH3_ARCH/_deps" \
   -DCMAKE_BUILD_TYPE=Release "${MH3_COMPILER_ARGS[@]}" \
   -DAURORA_SDL3_PROVIDER=auto -DAURORA_ENABLE_CARD=OFF ${MH3_EXTRA_CMAKE_ARGS:-} \
-  -DCMAKE_PROJECT_aurora_INCLUDE="$PWD/scripts/aurora-compat.cmake" > logs/aurora-configure.log 2>&1
-cmake --build "$MH3_BUILD_DIR" --target MH3 MH3ControllerHostTest --parallel "${BUILD_JOBS:-$(getconf _NPROCESSORS_ONLN)}" -- ${MH3_NINJA_ARGS:-} > logs/aurora-build.log 2>&1
+  -DCMAKE_PROJECT_aurora_INCLUDE="$PWD/scripts/aurora-compat.cmake" 2>&1 | tee logs/aurora-configure.log
+cmake --build "$MH3_BUILD_DIR" --target MH3 MH3ControllerHostTest --parallel "${BUILD_JOBS:-$(getconf _NPROCESSORS_ONLN)}" -- ${MH3_NINJA_ARGS:-} 2>&1 | tee logs/aurora-build.log
 echo "Built $MH3_BUILD_DIR/MH3 ($MH3_ARCH Linux, OpenGL ES 3.0)"
