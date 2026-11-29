@@ -94,6 +94,11 @@ struct MaterialOwner {
     // Render: the draw material of the compiled model dispatch the owner's
     // material state is while set (RedirectNativeRenderMaterial).
     mh3_native_material_state* redirect = nullptr;
+
+    // This state is publishing a material-derived raster (PublishMaterialRaster):
+    // the raster observer must not import it back. Per owner, because the game
+    // and draw threads publish concurrently, each against its own state.
+    bool publishingMaterialRaster = false;
 };
 
 constinit MaterialOwner owners[NativeOwnerCount]{};
@@ -109,7 +114,7 @@ mh3_native_material_state& Mat(MaterialOwner& m) {
 }
 
 // Game: the material imports the draw state's raster publications.
-constinit bool rasterObserverInstalled = false, publishingMaterialRaster = false;
+constinit bool rasterObserverInstalled = false;
 void Changed(NativeStateComponent component, NativeOwner owner = NativeOwner::Game) {
     ++nativeStateRevision[NativeOwnerIndex(owner)][component];
 
@@ -145,7 +150,7 @@ void ImportRaster(const mh3_raster_state& raster) {
 }
 
 void ObserveRaster(const mh3_raster_state& raster) {
-    if (!publishingMaterialRaster)
+    if (!M().publishingMaterialRaster)
         ImportRaster(raster);
 }
 
@@ -1900,8 +1905,8 @@ void PublishMaterialRaster(const mh3_raster_state& raster, NativeOwner owner = N
     }
 
     struct Export {
-        Export() { publishingMaterialRaster = true; }
-        ~Export() { publishingMaterialRaster = false; }
+        Export() { M().publishingMaterialRaster = true; }
+        ~Export() { M().publishingMaterialRaster = false; }
     };
 
     Export scoped;

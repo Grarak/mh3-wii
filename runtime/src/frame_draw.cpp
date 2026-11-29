@@ -112,10 +112,35 @@ void Timed(GuestCall& call, uint32_t function, std::initializer_list<uint32_t> a
 #endif
 }
 
+// The split draw (docs/optimizations/threading/pipelined-draw.md): the scene, with the preview
+// camera's setup and reset around it, is left to the draw thread.
+void (*sceneHandoff)() = nullptr;
+void (*scenePrepareLaunch)(CpuContext* cpu) = nullptr;
+
+struct DeferredScene {
+    bool pending = false, twoPlayers = false, preview = false, prepared = false;
+} deferredScene;
+
 void DrawLayersPort(CpuContext* cpu) {
     const int32_t first = int32_t(cpu->gpr[3]), end = int32_t(cpu->gpr[4]);
     GuestFrame frame(cpu, 0x20);
     GuestCall call{cpu};
+
+    // The post-scene layers (first > 0) record against the game thread's state,
+    // which the grabbed result screen (0x8065b2c8 = 2 and 0x8065b2c9 = 1) left
+    // at a ONE/ZERO raster: its text draws flat (issue #34). The original's
+    // SceneEffects re-armed that state between the scene and these layers; the
+    // overlapped draw runs SceneEffects on the draw thread — after these record,
+    // and against the draw thread's copy — so it can no longer reach them. Run
+    // the same setup (0x8005AF80) here, gated to the frames whose SceneEffects
+    // runs the setup alone: paused (0x8065aa90, 0x80046f70's byte) takes the
+    // capture branch, and the City (0x8065aa84 = 2, 0x800cf26c's byte) with
+    // 0x806ad0f0 set returns early; any other frame without the grab pair runs
+    // the glare composite, and one that left no scene to the draw thread runs
+    // no SceneEffects at all.
+    if (first > 0 && deferredScene.pending && Memory::Read8(0x8065b2c8) == 2 && Memory::Read8(0x8065b2c9) == 1 && Memory::Read8(0x8065aa90) != 1 &&
+        !(Memory::Read8(0x8065aa84) == 2 && Memory::Read8(0x806ad0f0) == 1))
+        call(0x8005AF80);
 
     for (int32_t layer = first; layer < end; ++layer) {
         uint32_t entry = Memory::Read32(kLayerLists + 4 * uint32_t(layer));
@@ -231,15 +256,6 @@ void PreviewCameraResetPort(CpuContext* cpu) {
     call(ViewCameraFovy);
     SetCameraPerspective(camera, call.F1(), Memory::ReadFloat32(aspect));
 }
-
-// The split draw (docs/optimizations/threading/pipelined-draw.md): the scene, with the preview
-// camera's setup and reset around it, is left to the draw thread.
-void (*sceneHandoff)() = nullptr;
-void (*scenePrepareLaunch)(CpuContext* cpu) = nullptr;
-
-struct DeferredScene {
-    bool pending = false, twoPlayers = false, preview = false, prepared = false;
-} deferredScene;
 
 void Scene(GuestCall& call, uint32_t r13, bool preview) {
     const bool twoPlayers = call(TwoPlayers) != 0;
