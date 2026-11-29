@@ -43,6 +43,9 @@
 #ifdef MH3_DEVELOPMENT
 #include "dev_options.h"
 #endif
+#if defined(MH3_DEVELOPMENT) && !defined(__vita__)
+#include "debug_port.h"
+#endif
 
 extern "C" void InitializeDataSections();
 extern "C" void MH3_OSExceptionInit(CpuContext*);
@@ -164,6 +167,9 @@ constexpr const char* kUsage = "Unknown option. Options:\n"
                                "                                 the launcher's list by its name (\"InfHP\"; with its\n"
                                "                                 group when lists share it, \"Bully:ActionRepeater\"),\n"
                                "                                 with a value by label or number\n"
+                               "  --debug-port <[HOST:]PORT>     (with any other option, development) open the debug\n"
+                               "                                 port for scripts/dev/debug-port.py (HOST defaults\n"
+                               "                                 to 127.0.0.1)\n"
                                "  --import-language <file>       add a language: the Japanese disc (RVZ, WIA or ISO) or\n"
                                "                                 a translation (.json); MH3_LANGUAGE=<code> plays it\n"
                                "  --export-language <file>       write a translation file of the English text\n"
@@ -490,6 +496,24 @@ int main(int argc, char** argv) {
                 MH3_THROW(std::runtime_error("Unknown weapon: " + std::string(argv[i + 1])));
 
             std::cerr << "MH3: weapon " << argv[i + 1] << "\n";
+            std::copy(argv + i + 2, argv + argc, argv + i);
+            argc -= 2;
+        }
+
+        // --debug-port goes with any other option too (development builds on
+        // the hosts).
+        for (int i = 1; i + 1 < argc;) {
+            if (std::string_view(argv[i]) != "--debug-port") {
+                ++i;
+                continue;
+            }
+
+#if defined(MH3_DEVELOPMENT) && !defined(__vita__)
+            DebugPort::SetAddress(argv[i + 1]);
+            std::cerr << "MH3: debug port " << argv[i + 1] << "\n";
+#else
+            MH3_THROW(std::runtime_error("--debug-port needs a development build on a host"));
+#endif
             std::copy(argv + i + 2, argv + argc, argv + i);
             argc -= 2;
         }

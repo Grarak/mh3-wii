@@ -1,8 +1,8 @@
 // The debug port (development builds). A listener thread
-// takes TCP connections on MH3_DEBUG_PORT and collects their lines; the game
-// thread runs them in order once a logic step (Step) and hands the answers
-// back to the listener, which writes them. A command that takes game time
-// (wait, steps) holds the ones after it until it is done.
+// takes TCP connections on the --debug-port address and collects their lines;
+// the game thread runs them in order once a logic step (Step) and hands the
+// answers back to the listener, which writes them. A command that takes game
+// time (wait, steps) holds the ones after it until it is done.
 //
 //   help                      the commands
 //   state                     step, game time, map, area, the local hunter
@@ -113,6 +113,10 @@ std::mutex lock;
 std::vector<Line> inbox, outbox;
 int wake[2] = {-1, -1}; // the game thread writes a byte when outbox has lines
 
+// The --debug-port address, set before the first Step; empty keeps the port
+// closed.
+std::string listenOn;
+
 // The listener: accepts clients, reads their lines, writes their answers.
 void Listen(int server) {
     std::map<uint32_t, std::pair<int, std::string>> clients; // id -> fd, unread text
@@ -199,15 +203,13 @@ void Listen(int server) {
     }
 }
 
-// MH3_DEBUG_PORT=PORT (127.0.0.1) or ADDR:PORT; false when unset or the
-// socket can't be opened.
+// The --debug-port address: PORT (127.0.0.1) or HOST:PORT; false when unset
+// or the socket can't be opened.
 bool Start() {
-    const char* option = std::getenv("MH3_DEBUG_PORT");
-
-    if (!option || !*option)
+    if (listenOn.empty())
         return false;
 
-    std::string host = "127.0.0.1", port = option;
+    std::string host = "127.0.0.1", port = listenOn;
 
     if (const auto colon = port.rfind(':'); colon != std::string::npos) {
         host = port.substr(0, colon);
@@ -674,6 +676,10 @@ bool Done(Session& s) {
 } // namespace
 
 namespace DebugPort {
+
+void SetAddress(const char* address) {
+    listenOn = address ? address : "";
+}
 
 void Step(CpuContext* ctx) {
     static const bool active = Start();

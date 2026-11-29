@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Starts each of a range of the local hunter's actions over a running
-game's debug port (MH3_DEBUG_PORT) and measures what it leaves: logic steps
+game's debug port (--debug-port) and measures what it leaves: logic steps
 per wall second over --ticks of game time (run with MH3_FRAME_LIMIT=off to
 see the speed an action costs), the action and motion 10 ticks in and after.
 Between actions the hunter goes back to its stance (FieldEndAction) and to

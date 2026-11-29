@@ -642,7 +642,7 @@ if(MH3_WRITE_WATCH)
   target_compile_definitions(MH3 PRIVATE MH3_WRITE_WATCH=1)
 endif()
 
-# MH3_DEBUG_PORT: development builds on the hosts.
+# --debug-port: development builds on the hosts.
 if(MH3_DEVELOPMENT AND NOT VITA)
   target_sources(MH3 PRIVATE src/debug_port.cpp)
 endif()
