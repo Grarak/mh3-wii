@@ -208,6 +208,9 @@ void SetupPrimitive(GuestCall& call, uint32_t flags, uint32_t texture, uint32_t 
             Identity();
     }
 
+    // The original sets no blend mode here (UIShapeSetup, 0x800545E4): a shape
+    // draws with whatever blend the preceding draw left, and issue #34 is that
+    // inherited state, not this function's. Nothing is forced.
     auto raster = GetNativeDrawState().raster;
     raster.cull_mode = 0;
     SetNativeRaster(raster);
@@ -967,6 +970,20 @@ extern "C" void MH3_FontFlush(CpuContext* cpu) {
         ScreenOrtho();
         Identity();
         RasterQuad(true, true);
+
+        // The original's flush continues with GXSetBlendMode(1, 4, 5, 0), not
+        // with the blend DebugDrawSetup left: RasterQuad keeps that blend's
+        // logic operation and its alpha_update 0 (FontFlush, 0x8005C174). This
+        // is the state the drawing code that runs after the flush inherits.
+        {
+            auto raster = GetNativeDrawState().raster;
+            raster.blend_mode = 1;
+            raster.src_factor = 4;
+            raster.dst_factor = 5;
+            raster.logic_op = 0;
+            SetNativeRaster(raster);
+        }
+
         uiStages = 1;
         uiTextured = true;
         auto binding = ReadNativeTextureObject(0x8065B408);

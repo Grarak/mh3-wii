@@ -23,8 +23,11 @@
 #include "memory.h"
 #include "nw4r_math.h"
 #include "port_check.h"
+#include "ui_cursor_trace.h"
 
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <stdexcept>
 
 namespace {
@@ -154,6 +157,11 @@ void DrawSprite(CpuContext* ctx) {
     const uint32_t sp = frame[0];
     SetTextureMtx(center, scale, MemoryInline::FlatRead16(sprite + 0x10), sp - 0x90 + 0x38, sp - 0x90 + 8);
     game.Call<0x8005480C>();
+#ifdef MH3_DEVELOPMENT
+    // The sprite drawn and where, for the reward screen's cursor trace
+    // (ui_cursor_trace.cpp). A no-op unless MH3_UI_TRACE is set.
+    UiTraceSpriteDrawn(ctx, sprite, offset, int16_t(s16(sprite)) + int16_t(offset ? s16(offset) : 0), int16_t(s16(sprite + 2)) + int16_t(offset ? s16(offset + 2) : 0));
+#endif
 }
 
 } // namespace
@@ -163,6 +171,17 @@ extern "C" void MH3_DrawSprite(CpuContext* ctx) {
     PortCheck::Call(ctx, "DrawSprite", func_802E07A4, DrawSprite);
 }
 REGISTER_NATIVE_FUNCTION_AS(0x802E07A4, MH3_DrawSprite, "DrawSprite");
+
+
+// 0x802E0B38 (sprite*, lsp, part, position): a native only to see the resolve
+// for the cursor trace; it runs the original.
+extern "C" void func_802E0B38(CpuContext* ctx);
+extern "C" void MH3_ResolveSpritePart(CpuContext* ctx) {
+    UiTraceResolve(ctx->gpr[4] & 0xFFFF, ctx->gpr[5] & 0xFFFF);
+    func_802E0B38(ctx);
+}
+REGISTER_NATIVE_FUNCTION_AS(0x802E0B38, MH3_ResolveSpritePart, "ResolveSpritePart");
+
 
 extern "C" void func_80053BCC(CpuContext* ctx);
 static void SetTextureRectPort(CpuContext* p) {

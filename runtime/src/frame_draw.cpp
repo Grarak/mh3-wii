@@ -27,6 +27,7 @@
 #include "guest_call.h"
 #include "memory.h"
 #include "port_check.h"
+#include "ui_cursor_trace.h"
 
 #include <stdexcept>
 #include <utility>
@@ -310,6 +311,10 @@ void DrawFrame(CpuContext* cpu) {
         call(DrawUISprites, {0});
     }
 
+    // The reward screen's cursor trace (ui_cursor_trace.cpp): a frame's
+    // sprites are those its layers draw between these two calls.
+    UiTraceBeginFrame();
+
     if (call(TwoPlayers) == 0) {
         if (Memory::Read8(kSystem + kGrabbed) == 1)
             call(DrawGrabbedScreen, {1});
@@ -329,6 +334,8 @@ void DrawFrame(CpuContext* cpu) {
         Scene(call, r13, true);
         Layers(call, 7, 0xB);
     }
+
+    UiTraceEndFrame();
 
     MH3_SPLIT_SCOPE(MH3_SPLIT_UI);
     call(DrawUISprites, {1});

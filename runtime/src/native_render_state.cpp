@@ -3,11 +3,13 @@
 #include "fatal.h"
 #include "native_shade_snapshot.h"
 #include "runtime/native/adapters/model_pose_bridge.h"
+#include "isa/ppc_isa_context.h"
 #include "gl/gl.hpp"
 #include "gl/device.hpp"
 #include "dolphin/vi/vi_internal.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <stdexcept>
@@ -277,7 +279,38 @@ void ApplyRenderState() {
 }
 } // namespace
 
+// Which code changes the draw raster, for diagnosing inherited state (issue
+// #34: the 2D UI sets no blend of its own and draws with what the preceding
+// draw left). MH3_RASTER_TRACE=1 prints every change with its guest thread,
+// the program counter and return address, so a transition can be attributed to
+// a translated function (the caller does not save the address, the return
+// address is the instruction after its call). Debugging aid only: the switch
+// is read once and costs nothing when unset.
+constinit bool rasterTraceEnabled = false, rasterTraceRead = false;
+void TraceRaster(const mh3_raster_state& from, const mh3_raster_state& to) {
+    if (!rasterTraceRead) {
+        rasterTraceRead = true;
+        const char* value = std::getenv("MH3_RASTER_TRACE");
+        rasterTraceEnabled = value && *value && *value != '0';
+    }
+
+    if (!rasterTraceEnabled)
+        return;
+
+    static thread_local uint64_t sequence = 0;
+    const auto thread = PpcThread::CurrentThread();
+    const auto* cpu = TryGetCpuContext();
+    std::printf("MH3 raster #%llu %s pc=%08x lr=%08x | blend %u src %u dst %u logic %u > blend %u src %u dst %u logic %u | zw %u/%u/%u cull %u cw %u aw %u\n", (unsigned long long)++sequence,
+                thread == PpcThread::Draw ? "draw" : thread == PpcThread::Worker ? "work" : "game", cpu ? cpu->pc : 0u, cpu ? cpu->lr : 0u, from.blend_mode, from.src_factor, from.dst_factor,
+                from.logic_op, to.blend_mode, to.src_factor, to.dst_factor, to.logic_op, to.depth_test, to.depth_compare, to.depth_write, to.cull_mode, to.color_write, to.alpha_write);
+}
+
 void SetNativeRaster(const mh3_raster_state& raster) {
+    const auto& previous = D().drawState.raster;
+
+    if (D().rasterKnown)
+        TraceRaster(previous, raster);
+
     SetRaster(raster, true);
 }
 
