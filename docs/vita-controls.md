@@ -28,6 +28,12 @@ stays live during playback.
 | − | SELECT | SELECT | Per control style |
 | HOME | — | L3 + R3 | HOME Menu |
 
+`MH3_SWAP_START_SELECT=1` swaps START and SELECT, as on the PSP Monster
+Hunters (Start opens the pause menu, Select kicks). `MH3_CHORD_LATCH=1`
+lets chord moves (△+○ and the like) see their buttons pressed within the
+last two steps, not only in the same one — the Vita samples the pad every
+4 ms while the game steps per frame, which can split a chord.
+
 "Per control style": the game's Classic Style 1/2 options decide the field
 actions. Every Classic control stays where it is on the original controller,
 so both styles work as the game's help screens show them.

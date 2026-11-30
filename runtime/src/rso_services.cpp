@@ -138,6 +138,9 @@ static void VerifyModule(CpuContext* cpu, const char* name, uint32_t base, uint3
     // The village, or the City's network screen.
     if (std::string_view(name) == "map_village.rso" || std::string_view(name) == "net_data.rso")
         FinishVillageBoot();
+    // Issue #30: the module's embedded strings, once it is linked.
+    if (std::string_view(name) == "net_data.rso")
+        LanguagePack::PatchNetData(base);
     // The map's loading screen: extract the audio streams it played before.
     if (std::string_view(name).starts_with("map"))
         if (auto* cache = GameAssetCache())
@@ -296,6 +299,7 @@ extern "C" void func_8086907C(CpuContext*);
 extern "C" void MH3_ComProlog(CpuContext* cpu) {
     using namespace ComBinding;
     VerifyModule(cpu, "com_data.rso", Base, Text, Size, Checksum);
+    LanguagePack::PatchComData(Base); // issue #30
     func_8086907C(cpu);
 }
 REGISTER_NATIVE_FUNCTION_AS(0x8086907C, MH3_ComProlog, "MH3_ComProlog");
@@ -321,6 +325,7 @@ extern "C" void func_809D60C4(CpuContext*);
 extern "C" void MH3_QuestProlog(CpuContext* cpu) {
     using namespace QuestBinding;
     VerifyModule(cpu, "quest_data.rso", Base, Text, Size, Checksum);
+    LanguagePack::PatchQuestData(Base); // issue #30
     func_809D60C4(cpu);
 }
 REGISTER_NATIVE_FUNCTION_AS(0x809D60C4, MH3_QuestProlog, "MH3_QuestProlog");

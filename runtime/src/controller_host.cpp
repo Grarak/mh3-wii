@@ -527,5 +527,18 @@ ClassicControllerSample ReadLiveController() {
         sample.pointing = PointOnPicture(x * density, y * density, sample.pointX, sample.pointY);
     }
 #endif
+
+    // Issue #31: MH3_SWAP_START_SELECT=1 swaps Start/Select, as on the PSP
+    // Monster Hunters (Start opens the menu, Select kicks).
+    static const bool swapStartSelect = [] {
+        const char* v = std::getenv("MH3_SWAP_START_SELECT");
+        return v && v[0] == '1';
+    }();
+
+    if (swapStartSelect) {
+        const uint16_t plus = sample.buttons & MH3_CL_PLUS, minus = sample.buttons & MH3_CL_MINUS;
+        sample.buttons = (sample.buttons & ~(MH3_CL_PLUS | MH3_CL_MINUS)) | (plus ? MH3_CL_MINUS : 0) | (minus ? MH3_CL_PLUS : 0);
+    }
+
     return sample;
 }

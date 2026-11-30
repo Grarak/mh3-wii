@@ -1,6 +1,7 @@
 #include "mh3_classic_map.h"
 
 #include <math.h>
+#include <stdlib.h>
 
 /* Vita sticks rest within about 10 of 128 and reach 0/255 along the axes. */
 const mh3_stick_curve mh3_vita_stick_curve = {0.30f, 0.90f, 0.80f};
@@ -124,6 +125,19 @@ static float vita_axis(uint8_t value) {
     return clampf(((float)value - 128.0f) / 127.0f, -1.0f, 1.0f);
 }
 
+/* Issue #31: MH3_SWAP_START_SELECT=1 swaps Start/Select, as on the PSP
+ * Monster Hunters (Start opens the menu, Select kicks). */
+static int swap_start_select(void) {
+    static int cached = -1;
+
+    if (cached < 0) {
+        const char *v = getenv("MH3_SWAP_START_SELECT");
+        cached = v && v[0] == '1';
+    }
+
+    return cached;
+}
+
 void mh3_vita_pad_to_classic(const mh3_vita_pad *pad, mh3_classic_state *out) {
     static const struct {
         uint32_t vita;
@@ -138,8 +152,18 @@ void mh3_vita_pad_to_classic(const mh3_vita_pad *pad, mh3_classic_state *out) {
     mh3_classic_state state = {0};
 
     for (unsigned i = 0; i < sizeof buttons / sizeof buttons[0]; ++i)
-        if (pad->buttons & buttons[i].vita)
-            state.buttons |= buttons[i].classic;
+        if (pad->buttons & buttons[i].vita) {
+            uint16_t classic = buttons[i].classic;
+
+            if (swap_start_select()) {
+                if (classic == MH3_CL_PLUS)
+                    classic = MH3_CL_MINUS;
+                else if (classic == MH3_CL_MINUS)
+                    classic = MH3_CL_PLUS;
+            }
+
+            state.buttons |= classic;
+        }
     if (pad->lt > 128)
         state.buttons |= MH3_CL_ZL;
 

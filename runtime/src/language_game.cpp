@@ -177,6 +177,30 @@ void PatchDemoData(uint32_t base) {
             Memory::Write32(base + r.word * 4, pack->base + r.text);
 }
 
+namespace {
+// Issue #30: an RSO module's string pointers, once its prolog links it.
+void PatchRso(uint32_t file, uint32_t base) {
+    if (!Active())
+        return;
+
+    for (const auto& r : pack->read.contents.references)
+        if (r.file == file)
+            Memory::Write32(base + r.word * 4, pack->base + r.text);
+}
+} // namespace
+
+void PatchQuestData(uint32_t base) {
+    PatchRso(kQuestData, base);
+}
+
+void PatchComData(uint32_t base) {
+    PatchRso(kComData, base);
+}
+
+void PatchNetData(uint32_t base) {
+    PatchRso(kNetData, base);
+}
+
 // load_file (0x800CECC8): every text archive and quest file comes through it.
 extern "C" void func_800CECC8(CpuContext* cpu);
 extern "C" void MH3_LoadFile(CpuContext* cpu) {

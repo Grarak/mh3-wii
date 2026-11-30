@@ -59,6 +59,9 @@ void FileLoaded(const std::string& path, uint32_t destination);
 
 // Pointer patches of a module, once it is linked, and of main.dol.
 void PatchDemoData(uint32_t base);
+void PatchQuestData(uint32_t base);
+void PatchComData(uint32_t base);
+void PatchNetData(uint32_t base);
 void PatchExecutable();
 
 // The font's glyphs after the European table's, in order; the European atlas
@@ -151,9 +154,11 @@ bool Outdated(const std::filesystem::path& path);
 uint64_t VirtualOffset(const std::string& code, size_t index);
 
 // Disc files with text, by the numbers of Reference::file and Field::file.
-enum FileId : uint32_t { kData00, kData10, kData11, kData20, kDemoData, kExecutable, kQuest00, kQuest01, kQuest03, kFileCount };
+// kQuestData/kComData/kNetData are RSO overlays (issue #30): their string
+// pointers are patched when the module's prolog links it.
+enum FileId : uint32_t { kData00, kData10, kData11, kData20, kDemoData, kExecutable, kQuest00, kQuest01, kQuest03, kQuestData, kComData, kNetData, kFileCount };
 inline constexpr const char* kFileNames[kFileCount]{"00/data00_eng.bin", "00/data10_eng.bin", "00/data11_eng.bin", "00/data20_eng.bin", "01/demo_data.rso", "", "05/quest00_eng.bin", "05/quest01_eng.bin",
-                                                    "05/quest03_eng.bin"};
+                                                    "05/quest03_eng.bin", "01/quest_data.rso", "01/com_data.rso", "01/net_data.rso"};
 
 // A quest field's check: FNV-1a of its English text.
 uint32_t TextHash(const char* text);

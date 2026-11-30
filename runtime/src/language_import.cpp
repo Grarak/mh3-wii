@@ -76,7 +76,7 @@ struct Item {
 };
 
 std::string Key(uint32_t file, uint32_t entry, uint32_t word) {
-    static constexpr const char* kNames[kFileCount]{"data00", "data10", "data11", "data20", "demo_data", "main", "quest00", "quest01", "quest03"};
+    static constexpr const char* kNames[kFileCount]{"data00", "data10", "data11", "data20", "demo_data", "main", "quest00", "quest01", "quest03", "quest_data", "com_data", "net_data"};
     return std::string(kNames[file]) + "." + std::to_string(entry) + "." + std::to_string(word);
 }
 
@@ -261,6 +261,28 @@ Status Catalogue(DiscImage& disc, const Executable& executable, std::vector<Item
         for (uint32_t slot = at; slot < end && demo.slots.contains(slot); slot += 4)
             items.push_back({kDemoData, 0, slot / 4, TextAt(demo.data, demo.slots.at(slot))});
     }
+
+    // Issue #30: labels embedded in RSO modules' data, reached by the modules'
+    // own pointer slots (their ADDR32 relocations). The file offsets of the
+    // European strings, as identified in the issue; more can be added here.
+    const auto overlayStrings = [&](uint32_t file, const uint32_t* offsets, size_t count) {
+        const Overlay overlay = ParseOverlay(disc.ReadFile(kFileNames[file]));
+        std::unordered_map<uint32_t, uint32_t> slotAt; // data offset -> slot
+
+        for (const auto& [slot, at] : overlay.slots)
+            slotAt[at] = slot;
+
+        for (size_t i = 0; i < count; ++i)
+            if (const auto found = slotAt.find(offsets[i]); found != slotAt.end())
+                items.push_back({file, 0, found->second / 4, TextAt(overlay.data, offsets[i])});
+    };
+
+    constexpr uint32_t kQuestDataStrings[]{0x5AE48, 0x5AE58, 0x5AE68, 0x5AE9C, 0x5AEA8, 0x5AEBC, 0x5AED0, 0x5AF50, 0x5AF64, 0x5B03C, 0x5B0F8, 0x5B1B8};
+    overlayStrings(kQuestData, kQuestDataStrings, std::size(kQuestDataStrings));
+    constexpr uint32_t kComDataStrings[]{0x46708}; // "Friend registered"
+    overlayStrings(kComData, kComDataStrings, std::size(kComDataStrings));
+    constexpr uint32_t kNetDataStrings[]{0x5254}; // "CAPCOM ID Selection"
+    overlayStrings(kNetData, kNetDataStrings, std::size(kNetDataStrings));
 
     for (uint32_t table = 0; table < std::size(kMessages); ++table)
         for (uint32_t i = 0; i < kMessages[table].count; ++i)

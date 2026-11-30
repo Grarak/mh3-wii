@@ -405,13 +405,18 @@ enum Button : uint16_t {
 uint16_t Held();
 uint16_t Pressed();
 
+// The presses of the last few steps (issue #21: the host samples the pad every
+// 4 ms while the game steps per frame, so a chord's buttons can arrive in
+// different steps).
+uint16_t PressedRecent();
+
 // Channel 0's presses this step, taken away: the game's tasks then see none
 // (a code that answers a button the game also answers).
 void ConsumePresses();
 
-// All of `buttons` held, at least one of them pressed this step.
+// All of `buttons` held, at least one of them pressed within the last steps.
 inline bool Combo(uint16_t buttons) {
-    return (Held() & buttons) == buttons && (Pressed() & buttons) != 0;
+    return (Held() & buttons) == buttons && (PressedRecent() & buttons) != 0;
 }
 
 inline bool HeldAll(uint16_t buttons) {
