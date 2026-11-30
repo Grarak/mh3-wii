@@ -202,6 +202,33 @@ uint32_t GlyphColumns(uint32_t text) {
     return GlyphNarrow(font, GlyphIndex(GlyphMap(), Utf8Next(p))) == 1 ? 1 : 2;
 }
 
+// Issue #29 (the FixI patch attached to the issue, reviewed): FontTypeText
+// (0x8005CAC8) reveals dialogue by counting characters, but passes that count
+// to flKnjMsgNumPtr as a display-column limit, so CJK text (two columns per
+// glyph) shows only half. The patch's helper converts the revealed character
+// count to the columns of the first N characters with the same glyph table,
+// newlines excluded; this is that conversion.
+uint32_t ColumnsOfFirstChars(uint32_t text, uint32_t maxChars) {
+    const uint32_t font = FlatRead32(kFontWork);
+    const uint16_t* map = GlyphMap();
+    const uint8_t* p = GuestFlat::Host(text);
+    uint32_t columns = 0, chars = 0;
+
+    while (chars < maxChars) {
+        const uint32_t code = Utf8Next(p);
+
+        if (!code)
+            break;
+
+        ++chars;
+
+        if (code != '\n')
+            columns += Columns(font, map, code);
+    }
+
+    return columns;
+}
+
 // 0x8005BB58: the glyph's quad into the next record of the bank (+0x50) the
 // font fills (84 bytes from +0x54 + bank * 0x15000: four corners of x, y and
 // z, their texture coordinates from the glyph's 32-pixel cell in a 16-wide
@@ -352,11 +379,22 @@ extern "C" void MH3_FontTextColumns(CpuContext* ctx) {
 REGISTER_NATIVE_FUNCTION_AS(0x8005B83C, MH3_FontTextColumns, "FontTextColumns");
 
 extern "C" void MH3_FlKnjMsgNumPtr(CpuContext* ctx) {
+    // Issue #29: FontTypeText's call site passes its revealed-character count
+    // as the column limit; convert it to columns first. Other callers pass
+    // real column limits and are untouched.
+    constexpr uint32_t kFontTypeText = 0x8005CAC8, kFontTypeTextEnd = 0x8005C174;
+    const bool fromTypewriter = ctx->lr >= kFontTypeText && ctx->lr < kFontTypeTextEnd;
+    uint32_t text = ctx->gpr[3];
+    int32_t limit = int32_t(ctx->gpr[4]);
+
+    if (fromTypewriter && limit > 0)
+        limit = int32_t(ColumnsOfFirstChars(text, uint32_t(limit)));
+
 #ifdef MH3_DEVELOPMENT
-    if (PortCheck::RunPurePrecise("flKnjMsgNumPtr", ctx->gpr[1], PortCheck::Returns::Gpr3, func_8005B8DC, TextAfterColumnsPort)) [[unlikely]]
+    if (!fromTypewriter && PortCheck::RunPurePrecise("flKnjMsgNumPtr", ctx->gpr[1], PortCheck::Returns::Gpr3, func_8005B8DC, TextAfterColumnsPort)) [[unlikely]]
         return;
 #endif
-    ctx->gpr[3] = TextAfterColumns(ctx->gpr[3], int32_t(ctx->gpr[4]));
+    ctx->gpr[3] = TextAfterColumns(text, limit);
 }
 REGISTER_NATIVE_FUNCTION_AS(0x8005B8DC, MH3_FlKnjMsgNumPtr, "flKnjMsgNumPtr");
 

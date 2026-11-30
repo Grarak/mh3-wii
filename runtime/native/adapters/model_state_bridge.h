@@ -29,6 +29,9 @@ void SelectNativeModelPaletteObjects(uint32_t state, uint32_t objects);
 void LoadNativeModelTextureSrt(uint32_t resource);
 void MarkNativeTextureProduced(uint32_t payload, uint64_t generation);
 uint64_t ReadNativeTextureGeneration(uint32_t payload);
+/* A heap range freed on the game thread retires the typed texture/palette
+ * objects and the producer generations whose payloads lie in it (issue #32). */
+void InvalidateNativeTexturePayloads(uint32_t address, uint32_t bytes);
 /* The same without the lock: the game thread writes every generation, so its
  * own reads need none (game thread only). */
 uint64_t NativeTextureGeneration(uint32_t payload);

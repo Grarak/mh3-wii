@@ -12,6 +12,7 @@
 #include "model_render_prep.h"
 #include "recomp_mod_loader.h"
 #include "runtime/native/adapters/model_catalog_bridge.h"
+#include "runtime/native/adapters/model_state_bridge.h"
 #include "runtime/native/mh3_resource_lifetime.h"
 #include <algorithm>
 #include <array>
@@ -200,6 +201,8 @@ uint32_t DestroyHeap(CpuContext* cpu, uint32_t address) {
     DropDeferredFrees(heap.address, heap.end);
     PrepareWrite(heap.address, heap.end - heap.address);
     RetireHeapRange(heap.address, heap.end - heap.address);
+    // Issue #32: the destroyed heap's ranges retire its typed objects too.
+    InvalidateNativeTexturePayloads(heap.address, heap.end - heap.address);
     RetireNativeModelPrepMaterials(heap.address, heap.end - heap.address);
     GuestFrame frame(cpu, 0x40);
     GuestCall{cpu}(0x804C20E0, {address});
@@ -344,6 +347,8 @@ void Free(CpuContext* cpu, uint32_t address, uint32_t payload) {
     Memory::GetPointer(plan.links[1].address, 4);
     PrepareWrite(plan.retired.address, plan.retired.bytes);
     RetireHeapRange(plan.retired.address, plan.retired.bytes);
+    // Issue #32: a freed range retires any stored binding into it.
+    InvalidateNativeTexturePayloads(plan.retired.address, plan.retired.bytes);
     DropDeferredFrees(plan.retired.address, uint64_t(plan.retired.address) + plan.retired.bytes);
     Memory::Write32(plan.links[0].address, next);
     Memory::Write32(plan.links[1].address, previous);

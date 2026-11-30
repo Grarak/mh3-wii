@@ -216,8 +216,20 @@ mh3_native_texture_binding NativeTextureObject(uint32_t object) {
     const auto& textures = O().textures;
     const auto found = textures.find(object);
 
-    if (found == textures.end())
+    if (found == textures.end()) {
+        // Issue #32: the entry was invalidated when its payload's heap range was
+        // retired (InvalidateNativeTexturePayloads). Rebuild from the guest
+        // object record, which StoreNativeTextureObject keeps in lockstep with
+        // the map; the guest's re-init re-stores fresh on top of it.
+        mh3_native_texture_binding rebuilt{};
+
+        if (mh3_texture_compat_read({GuestRange(object, 32), 32}, &rebuilt) == MH3_RES_OK) {
+            mh3_texture_source_updated(&rebuilt.source, ReadNativeTextureGeneration(rebuilt.source.payload_address));
+            return rebuilt;
+        }
+
         MH3_THROW(std::runtime_error("Texture object has no typed native producer: " + std::to_string(object)));
+    }
 
     return found->second;
 }
@@ -276,10 +288,76 @@ mh3_native_palette_source NativePaletteObject(uint32_t object) {
     const auto& palettes = O().palettes;
     const auto found = palettes.find(object);
 
-    if (found == palettes.end())
+    if (found == palettes.end()) {
+        // Issue #32: rebuilt from the guest object record on an invalidated
+        // entry, like NativeTextureObject above.
+        mh3_native_palette_source rebuilt{};
+
+        if (mh3_palette_compat_read({GuestRange(object, 12), 12}, &rebuilt) == MH3_RES_OK) {
+            if (const uint64_t generation = ReadNativeTextureGeneration(rebuilt.payload_address); generation > rebuilt.generation)
+                rebuilt.generation = generation;
+            return rebuilt;
+        }
+
         MH3_THROW(std::runtime_error("Palette object has no typed native producer: " + std::to_string(object)));
+    }
 
     return found->second;
+}
+
+// Issue #32: a heap range freed on the game thread (Free, DestroyHeap) retires
+// every typed object whose payload lies in it. The binding maps and the
+// generation maps were the only address-keyed caches that survived a free, so
+// a stale entry kept serving after its block was recycled (black or wrong
+// ground textures). Readers then rebuild from the guest object records until
+// the guest re-stores (see NativeTextureObject).
+void InvalidateNativeTexturePayloads(uint32_t address, uint32_t bytes) {
+    if (!bytes)
+        return;
+
+    {
+        std::lock_guard lock(generationLock);
+
+        for (auto it = generations.begin(); it != generations.end();) {
+            if (it->first - address < bytes)
+                it = generations.erase(it);
+            else
+                ++it;
+        }
+
+        for (auto it = initialized_generations.begin(); it != initialized_generations.end();) {
+            if (it->first - address < bytes)
+                it = initialized_generations.erase(it);
+            else
+                ++it;
+        }
+
+        generationRevision.fetch_add(1, std::memory_order_release);
+    }
+
+    {
+        std::lock_guard lock(objectsLock);
+        bool changed = false;
+
+        for (auto it = O().textures.begin(); it != O().textures.end();) {
+            if (it->second.source.payload_address - address < bytes) {
+                it = O().textures.erase(it);
+                changed = true;
+            } else
+                ++it;
+        }
+
+        for (auto it = O().palettes.begin(); it != O().palettes.end();) {
+            if (it->second.payload_address - address < bytes) {
+                it = O().palettes.erase(it);
+                changed = true;
+            } else
+                ++it;
+        }
+
+        if (changed)
+            ++O().revision;
+    }
 }
 
 mh3_native_palette_source ReadNativePaletteObject(uint32_t object) {

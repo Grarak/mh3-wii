@@ -1487,3 +1487,85 @@ mh3_res_status mh3_palette_compat_store(mh3_res_mut_span object, const mh3_nativ
     put16(object.data + 8, (uint16_t)palette->entries);
     return MH3_RES_OK;
 }
+
+mh3_res_status mh3_texture_compat_read(mh3_res_span object, mh3_native_texture_binding *out) {
+    /* gx min-filter value -> sampler min_filter (the store's table inverted). */
+    static const uint8_t gx_min_filter[8] = {0, 2, 4, 0xFF, 1, 3, 5, 0xFF};
+    mh3_native_texture_binding b;
+    const uint8_t *p = object.data;
+    uint32_t mode0, mode1, image0, payload;
+
+    if (!p || !out)
+        return MH3_RES_INVALID;
+
+    if (object.size < 32)
+        return MH3_RES_RANGE;
+
+    mode0 = be32(p);
+    mode1 = be32(p + 4);
+    image0 = be32(p + 8);
+    payload = be32(p + 12);
+
+    memset(&b, 0, sizeof b);
+    b.sampler.wrap_s = mode0 & 3;
+    b.sampler.wrap_t = (mode0 >> 2) & 3;
+    b.sampler.mag_filter = (mode0 >> 4) & 1;
+    b.sampler.min_filter = gx_min_filter[(mode0 >> 5) & 7];
+    b.sampler.edge_lod = (uint8_t)!((mode0 >> 8) & 1);
+    b.sampler.lod_bias = (float)(int8_t)((mode0 >> 9) & 0xFF) / 32.0f;
+    b.sampler.anisotropy = (mode0 >> 19) & 7;
+    b.sampler.bias_clamp = (mode0 >> 21) & 1;
+    b.source.min_lod = (float)(mode1 & 0xFF) / 16.0f;
+    b.source.max_lod = (float)((mode1 >> 8) & 0xFF) / 16.0f;
+    b.source.width = (image0 & 0x3FF) + 1;
+    b.source.height = ((image0 >> 10) & 0x3FF) + 1;
+    b.source.format = be32(p + 20);
+    b.source.payload_address = 0x80000000u | (payload << 5);
+    b.tlut_id = be32(p + 24);
+    b.source.indexed = (uint8_t)((p[31] & 2) == 0);
+    /* The record only flags levels > 1; a rebuilt bind converts the base level. */
+    b.source.levels = 1;
+
+    if (!payload)
+        return MH3_RES_INVALID;
+
+    if (b.sampler.wrap_s > 2 || b.sampler.wrap_t > 2 || b.sampler.min_filter > 5 || b.sampler.mag_filter > 1 || b.sampler.anisotropy > 2 || b.sampler.bias_clamp > 1 ||
+        b.sampler.edge_lod > 1 || !isfinite(b.sampler.lod_bias))
+        return MH3_RES_INVALID;
+
+    if (!b.source.width || !b.source.height || b.source.width > 1024 || b.source.height > 1024)
+        return MH3_RES_INVALID;
+
+    if (b.source.format > 14 || b.source.format == 7 || (b.source.format > 10 && b.source.format < 14))
+        return MH3_RES_UNSUPPORTED;
+
+    if (!isfinite(b.source.min_lod) || !isfinite(b.source.max_lod) || b.source.min_lod > b.source.max_lod)
+        return MH3_RES_INVALID;
+
+    *out = b;
+    return MH3_RES_OK;
+}
+
+mh3_res_status mh3_palette_compat_read(mh3_res_span object, mh3_native_palette_source *out) {
+    mh3_native_palette_source x;
+    const uint8_t *p = object.data;
+    uint32_t payload;
+
+    if (!p || !out)
+        return MH3_RES_INVALID;
+
+    if (object.size < 12)
+        return MH3_RES_RANGE;
+
+    payload = be32(p + 4) & 0xFFFFFFu;
+    memset(&x, 0, sizeof x);
+    x.format = be32(p) >> 10;
+    x.payload_address = 0x80000000u | (payload << 5);
+    x.entries = be16(p + 8);
+
+    if (!payload || x.format > 2 || !x.entries)
+        return MH3_RES_INVALID;
+
+    *out = x;
+    return MH3_RES_OK;
+}

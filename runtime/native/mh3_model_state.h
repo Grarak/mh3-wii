@@ -63,6 +63,11 @@ mh3_res_status mh3_palette_source_read(mh3_res_span pltt, uint32_t address, mh3_
  * these packed bytes only preserve translated resource callers' object ABI. */
 mh3_res_status mh3_texture_compat_store(mh3_res_mut_span object, const mh3_native_texture_binding *binding);
 mh3_res_status mh3_palette_compat_store(mh3_res_mut_span object, const mh3_native_palette_source *palette);
+/* The inverses: parse the packed CPU object back into a typed record (issue
+ * #32's rebuild path). Payload addresses recover as 0x80000000 | (word << 5):
+ * guest RAM is MEM1/MEM2 (0x8/0x9...), whose top bits are always 0b100. */
+mh3_res_status mh3_texture_compat_read(mh3_res_span object, mh3_native_texture_binding *out);
+mh3_res_status mh3_palette_compat_read(mh3_res_span object, mh3_native_palette_source *out);
 mh3_res_status mh3_texture_binding_read(mh3_res_span texture_info, const mh3_native_texture_source *source, mh3_native_texture_binding *out);
 mh3_res_status mh3_texture_info_store_source(mh3_res_mut_span texture_info, uint32_t resource, int palette);
 /* ResTexObj/ResTlutObj have a presence word then eight 32/12-byte CPU objects. */
