@@ -217,10 +217,9 @@ mh3_native_texture_binding NativeTextureObject(uint32_t object) {
     const auto found = textures.find(object);
 
     if (found == textures.end()) {
-        // Issue #32: the entry was invalidated when its payload's heap range was
-        // retired (InvalidateNativeTexturePayloads). Rebuild from the guest
-        // object record, which StoreNativeTextureObject keeps in lockstep with
-        // the map; the guest's re-init re-stores fresh on top of it.
+        // An object recorded in a block since freed (InvalidateNativeTexturePayloads)
+        // that the guest draws with before storing it again: read its record
+        // (the GX layout StoreNativeTextureObject keeps), as one mipmap level.
         mh3_native_texture_binding rebuilt{};
 
         if (mh3_texture_compat_read({GuestRange(object, 32), 32}, &rebuilt) == MH3_RES_OK) {
@@ -289,13 +288,13 @@ mh3_native_palette_source NativePaletteObject(uint32_t object) {
     const auto found = palettes.find(object);
 
     if (found == palettes.end()) {
-        // Issue #32: rebuilt from the guest object record on an invalidated
-        // entry, like NativeTextureObject above.
+        // As NativeTextureObject above.
         mh3_native_palette_source rebuilt{};
 
         if (mh3_palette_compat_read({GuestRange(object, 12), 12}, &rebuilt) == MH3_RES_OK) {
             if (const uint64_t generation = ReadNativeTextureGeneration(rebuilt.payload_address); generation > rebuilt.generation)
                 rebuilt.generation = generation;
+
             return rebuilt;
         }
 
@@ -305,59 +304,35 @@ mh3_native_palette_source NativePaletteObject(uint32_t object) {
     return found->second;
 }
 
-// Issue #32: a heap range freed on the game thread (Free, DestroyHeap) retires
-// every typed object whose payload lies in it. The binding maps and the
-// generation maps were the only address-keyed caches that survived a free, so
-// a stale entry kept serving after its block was recycled (black or wrong
-// ground textures). Readers then rebuild from the guest object records until
-// the guest re-stores (see NativeTextureObject).
+// A heap range freed on the game thread (Free, DestroyHeap; issue #32): the
+// typed texture and palette objects recorded in it and the producer
+// generations of the payloads in it are dead, so a block recycled for new
+// objects or pixels cannot be served the old ones. An object outside the range
+// that points into it keeps its entry: the guest re-initialises it (and stores
+// it again) before it draws with new pixels. Only a change advances the
+// revisions: the render thread's texture bind memos (NativeTextureResourceRevision)
+// start over on every advance, and the game frees blocks every frame at times.
 void InvalidateNativeTexturePayloads(uint32_t address, uint32_t bytes) {
     if (!bytes)
         return;
 
+    const auto in = [&](uint32_t at) { return at - address < bytes; };
+
     {
         std::lock_guard lock(generationLock);
+        const size_t erased = generations.erase_if([&](const auto& entry) { return in(entry.first); }) +
+                              initialized_generations.erase_if([&](const auto& entry) { return in(entry.first); });
 
-        for (auto it = generations.begin(); it != generations.end();) {
-            if (it->first - address < bytes)
-                it = generations.erase(it);
-            else
-                ++it;
-        }
-
-        for (auto it = initialized_generations.begin(); it != initialized_generations.end();) {
-            if (it->first - address < bytes)
-                it = initialized_generations.erase(it);
-            else
-                ++it;
-        }
-
-        generationRevision.fetch_add(1, std::memory_order_release);
+        if (erased)
+            generationRevision.fetch_add(1, std::memory_order_release);
     }
 
-    {
-        std::lock_guard lock(objectsLock);
-        bool changed = false;
+    std::lock_guard lock(objectsLock);
+    const size_t erased = O().textures.erase_if([&](const auto& entry) { return in(entry.first); }) +
+                          O().palettes.erase_if([&](const auto& entry) { return in(entry.first); });
 
-        for (auto it = O().textures.begin(); it != O().textures.end();) {
-            if (it->second.source.payload_address - address < bytes) {
-                it = O().textures.erase(it);
-                changed = true;
-            } else
-                ++it;
-        }
-
-        for (auto it = O().palettes.begin(); it != O().palettes.end();) {
-            if (it->second.payload_address - address < bytes) {
-                it = O().palettes.erase(it);
-                changed = true;
-            } else
-                ++it;
-        }
-
-        if (changed)
-            ++O().revision;
-    }
+    if (erased)
+        ++O().revision;
 }
 
 mh3_native_palette_source ReadNativePaletteObject(uint32_t object) {
