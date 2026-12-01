@@ -5,7 +5,6 @@
 #include "cheats.h"
 
 #include "abi_bridge.h"
-#include "monster_control.h"
 #include "port_check.h"
 #include "guest_call.h"
 #include "ppc_runtime.h"
@@ -23,8 +22,6 @@ using Cheats::Value;
 
 // Monster (enemy) work.
 enum : uint32_t {
-    kInit = 0x4,          // u8: 0 starting, 1 running
-    kSpawn = 0x17,        // u8: the spawn state (0 in play)
     kAlpha = 0x1D4,       // f32: the body colour's scale
     kHealth = 0x7A0,      // s32
     kMaxHealth = 0x7A4,   // s32
@@ -282,30 +279,6 @@ extern "C" void MH3_MonsterOnMap(CpuContext* ctx) {
 }
 
 REGISTER_NATIVE_FUNCTION_AS(0x8013369C, MH3_MonsterOnMap, "MonsterOnMap");
-
-// 0x80137980 (monster): a monster's step; while running, after its senses
-// (0x801382A0) the spawn state +0x17 picks what follows, 0 (in play) marking
-// it active (+0x1DE). Freeze/unfreeze monsters (US 0x801379D8, EU
-// 0x80137A3C: the state compared with 1), switched by its buttons, leaves
-// monsters in play inactive: their state reads 0xFF meanwhile. The monster
-// control's `freeze` holds one monster the same way (monster_control.cpp).
-extern "C" void func_80137980(CpuContext* ctx);
-void MH3_MonsterStepPort(CpuContext* ctx);
-
-extern "C" void MH3_CheatMonsterStep(CpuContext* ctx) {
-    const uint32_t monster = ctx->gpr[3];
-    const bool freeze = (Toggled(Id::FreezeUnfreezeMonsters) || MonsterControl::Frozen(monster)) && Memory::Read8(monster + kInit) == 1 && Memory::Read8(monster + kSpawn) == 0;
-
-    if (freeze)
-        Memory::Write8(monster + kSpawn, 0xFF);
-
-    PortCheck::Call(ctx, "MonsterStep", func_80137980, MH3_MonsterStepPort);
-
-    if (freeze && Memory::Read8(monster + kSpawn) == 0xFF)
-        Memory::Write8(monster + kSpawn, 0);
-}
-
-REGISTER_NATIVE_FUNCTION_AS(0x80137980, MH3_CheatMonsterStep, "CheatMonsterStep");
 
 // 0x803C4878: 1 while an event scene (state 4, the byte 0x806D4FA0) plays.
 // Monster can't see you is in the port of its caller 0x801382A0

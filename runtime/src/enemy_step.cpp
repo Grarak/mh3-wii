@@ -35,6 +35,7 @@
 #include "guest_call.h"
 #include "guest_fields.h"
 #include "memory.h"
+#include "monster_control.h"
 #include "port_check.h"
 
 #include <algorithm>
@@ -552,6 +553,17 @@ void Place(GuestCall& game, uint32_t em) {
 }
 
 // In play the monster goes active. True when it was set up anew.
+// Freeze/unfreeze monsters (US 0x801379D8, EU 0x80137A3C) changes the first
+// compare of the switch after EnemyUpdate from 0 to 1: a monster in play is
+// not marked active, so its ActiveStep does nothing. That alone leaves it
+// moving, its update (actions, animation, root motion) still runs, with the
+// translated originals too; so a held monster in play skips its update as
+// well and stands still in its pose. Monster control's `freeze` holds one
+// monster the same way.
+bool Held(uint32_t em) {
+    return R8(em + 0x17) == 0 && (Cheats::Toggled(Cheats::Id::FreezeUnfreezeMonsters) || MonsterControl::Frozen(em));
+}
+
 bool AfterUpdate(GuestCall& game, uint32_t em) {
     switch (R8(em + 0x17)) {
     case 0:
@@ -611,19 +623,21 @@ void Step(CpuContext* ctx) {
         Place(game, em);
         break;
     case 1:
-        if (R8(em + 0xAEE) != 0) {
-            const uint32_t flags = R32(em + kFlags);
+        if (!Held(em)) {
+            if (R8(em + 0xAEE) != 0) {
+                const uint32_t flags = R32(em + kFlags);
 
-            if ((flags & 8) && (flags & 1))
-                game.Call<0x803373E0>({em, 3, 0});
+                if ((flags & 8) && (flags & 1))
+                    game.Call<0x803373E0>({em, 3, 0});
 
-            W8(em + 0xAEE, 0);
+                W8(em + 0xAEE, 0);
+            }
+
+            game.Call<0x801382A0>({em});
+
+            if (AfterUpdate(game, em))
+                Place(game, em);
         }
-
-        game.Call<0x801382A0>({em});
-
-        if (AfterUpdate(game, em))
-            Place(game, em);
 
         if (R8(em + 0x58) != 0)
             game.Call<0x8007F130>({R32(frame.Arg(13) - 0x44AC), R32(em + 0x13C)});
@@ -792,9 +806,11 @@ void MH3_MonsterColoursPort(CpuContext* ctx) {
     Colours(ctx);
 }
 
-void MH3_MonsterStepPort(CpuContext* ctx) {
-    Step(ctx);
+extern "C" void func_80137980(CpuContext* ctx);
+extern "C" void MH3_MonsterStep(CpuContext* ctx) {
+    PortCheck::Call(ctx, "MonsterStep", func_80137980, Step);
 }
+REGISTER_NATIVE_FUNCTION_AS(0x80137980, MH3_MonsterStep, "MonsterStep");
 
 extern "C" void func_801382A0(CpuContext* ctx);
 extern "C" void MH3_EnemyUpdate(CpuContext* ctx) {
