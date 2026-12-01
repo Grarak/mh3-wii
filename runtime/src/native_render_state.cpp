@@ -8,6 +8,7 @@
 #include "gl/device.hpp"
 #include "dolphin/vi/vi_internal.hpp"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -297,7 +298,7 @@ void TraceRaster(const mh3_raster_state& from, const mh3_raster_state& to) {
     if (!rasterTraceEnabled)
         return;
 
-    static thread_local uint64_t sequence = 0;
+    static std::atomic<uint64_t> sequence{0};
     const auto thread = PpcThread::CurrentThread();
     const auto* cpu = TryGetCpuContext();
     std::printf("MH3 raster #%llu %s pc=%08x lr=%08x | blend %u src %u dst %u logic %u > blend %u src %u dst %u logic %u | zw %u/%u/%u cull %u cw %u aw %u\n", (unsigned long long)++sequence,

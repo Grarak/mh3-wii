@@ -26,7 +26,6 @@
 #include "ran_suu.h"
 #include "game_step.h"
 #include "port_check.h"
-#include "ui_cursor_trace.h"
 #include "abi_bridge.h"
 #include "guest_call.h"
 #include "memory.h"
@@ -1006,13 +1005,3 @@ extern "C" void MH3_RewardPages(CpuContext* ctx) {
     PortCheck::Call(ctx, "RewardPages", func_80398FE0, RewardPagesPort);
 }
 REGISTER_NATIVE_FUNCTION_AS(0x80398FE0, MH3_RewardPages, "RewardPages");
-
-// 0x80398834 RewardsCursor(work, pad, list): a native so the cursor trace
-// (ui_cursor_trace.cpp) sees the screen's work as the original passes it; it
-// runs the original.
-extern "C" void func_80398834(CpuContext* ctx);
-extern "C" void MH3_RewardsCursor(CpuContext* ctx) {
-    UiTraceRewardsCursor(ctx->gpr[3]);
-    func_80398834(ctx);
-}
-REGISTER_NATIVE_FUNCTION_AS(0x80398834, MH3_RewardsCursor, "RewardsCursor");

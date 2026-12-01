@@ -26,8 +26,9 @@
 #include "game_step.h"
 #include "guest_call.h"
 #include "memory.h"
+#include "native_graphics.h"
+#include "../native/mh3_model_state.h"
 #include "port_check.h"
-#include "ui_cursor_trace.h"
 
 #include <stdexcept>
 #include <utility>
@@ -139,8 +140,15 @@ void DrawLayersPort(CpuContext* cpu) {
     // the glare composite, and one that left no scene to the draw thread runs
     // no SceneEffects at all.
     if (first > 0 && deferredScene.pending && Memory::Read8(0x8065b2c8) == 2 && Memory::Read8(0x8065b2c9) == 1 && Memory::Read8(0x8065aa90) != 1 &&
-        !(Memory::Read8(0x8065aa84) == 2 && Memory::Read8(0x806ad0f0) == 1))
+        !(Memory::Read8(0x8065aa84) == 2 && Memory::Read8(0x806ad0f0) == 1)) {
+        // SceneEffects' steps on those frames: the setup, the GX state
+        // invalidation (0x800885F4) and no indirect stages.
         call(0x8005AF80);
+        call(0x800885F4, {0x7FF});
+        auto material = GetNativeMaterialState();
+        material.indirect_count = 0;
+        SetNativeMaterial(material);
+    }
 
     for (int32_t layer = first; layer < end; ++layer) {
         uint32_t entry = Memory::Read32(kLayerLists + 4 * uint32_t(layer));
@@ -327,10 +335,6 @@ void DrawFrame(CpuContext* cpu) {
         call(DrawUISprites, {0});
     }
 
-    // The reward screen's cursor trace (ui_cursor_trace.cpp): a frame's
-    // sprites are those its layers draw between these two calls.
-    UiTraceBeginFrame();
-
     if (call(TwoPlayers) == 0) {
         if (Memory::Read8(kSystem + kGrabbed) == 1)
             call(DrawGrabbedScreen, {1});
@@ -350,8 +354,6 @@ void DrawFrame(CpuContext* cpu) {
         Scene(call, r13, true);
         Layers(call, 7, 0xB);
     }
-
-    UiTraceEndFrame();
 
     MH3_SPLIT_SCOPE(MH3_SPLIT_UI);
     call(DrawUISprites, {1});
