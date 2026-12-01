@@ -2,14 +2,18 @@
 // device models for hardware. An MMIO access no device claims is fatal until
 // the corresponding host service is implemented. No CPU interpretation.
 #include "memory.h"
+#include "memory_access.h"
 #include "fatal.h"
 #include "video_interface.h"
 #include "audio_interface.h"
 #include "gx_host.h"
 #include "gx_panic.h"
 #include "efb_host.h"
+#include <cstdio>
 #include <cstring>
 #include <cstdlib>
+#include <mutex>
+#include <set>
 #include <sstream>
 #include <type_traits>
 #if defined(MH3_AUDIT_GUEST_ALIAS) && !defined(__vita__)
@@ -34,6 +38,26 @@ std::string accessMessage(uint32_t address, std::string_view reason) {
     MH3_THROW(Memory::AccessViolation(address, length, "Unmapped RAM or unimplemented MMIO"));
 }
 
+} // namespace
+
+// A misaligned halfword or word access (memory_access.h, debug and
+// MH3_CHECK_ALIGNMENT builds): reported once per translated function. Not
+// fatal: PowerPC allows them and the game makes them.
+void MemoryInline::ReportMisalignedAccess(const void* host, uint32_t size) {
+    static std::mutex lock;
+    static std::set<uint32_t> seen;
+    const uint32_t function = RecompMod::CurrentTranslatedExecutionAddress();
+    std::lock_guard guard(lock);
+
+    if (!seen.insert(function).second)
+        return;
+
+    const uintptr_t offset = reinterpret_cast<uintptr_t>(host) - GuestFlat::kGuestBase;
+    std::fprintf(stderr, "MH3: misaligned %u-byte guest access at guest offset 0x%lx, host caller %p, translated function 0x%x\n", unsigned(size), static_cast<unsigned long>(offset),
+                 __builtin_return_address(0), unsigned(function));
+}
+
+namespace {
 bool IsSensorBar(uint32_t address) {
     return (address >> 30) != 1 && (address & 0x3FFFFFFF) == 0x0D0000C0;
 }

@@ -25,6 +25,7 @@
 // (host FZ follows NI either way) and stores its results' bits as they are.
 #include "abi_bridge.h"
 #include "memory.h"
+#include "memory_access.h"
 #include "port_check.h"
 #include "ppc_runtime.h"
 
@@ -69,14 +70,11 @@ enum : uint32_t {
 constexpr unsigned kSamples = 96;
 
 uint32_t LoadU32(const uint8_t* p) {
-    uint32_t v;
-    std::memcpy(&v, p, 4);
-    return __builtin_bswap32(v);
+    return __builtin_bswap32(MemoryInline::HostLoad<uint32_t>(p));
 }
 
 void StoreU32(uint8_t* p, uint32_t v) {
-    v = __builtin_bswap32(v);
-    std::memcpy(p, &v, 4);
+    MemoryInline::HostStore(p, __builtin_bswap32(v));
 }
 
 float LoadF(const uint8_t* p) {

@@ -99,6 +99,56 @@ inline T MaybeByteSwap(T value) {
         return value;
 }
 
+// Guest halfwords and words are read and written as host words: a direct
+// load or store at the host address, byte-swapped. may_alias, as translated
+// code reaches the same bytes through every width; aligned(1), as PowerPC
+// takes misaligned halfwords and words and the game uses them (0x800CF448
+// reads a word pair at 0x8061B2B2 at boot). The Cortex-A9 takes those in
+// single loads and stores, but not merged into LDRD/LDM, which a 4-byte
+// alignment would let the compiler do. Debug builds (no NDEBUG) and
+// MH3_CHECK_ALIGNMENT builds report the first misaligned access of each
+// translated function. Bytes and doublewords stay byte copies.
+typedef uint16_t __attribute__((may_alias, aligned(1))) HostHalf;
+typedef uint32_t __attribute__((may_alias, aligned(1))) HostWord;
+
+MKW_MEMORY_NO_INLINE MKW_MEMORY_COLD void ReportMisalignedAccess(const void* host, uint32_t size);
+
+template <typename T>
+MKW_MEMORY_FORCE_INLINE void CheckAligned([[maybe_unused]] const uint8_t* host) {
+#if !defined(NDEBUG) || defined(MH3_CHECK_ALIGNMENT)
+    if (reinterpret_cast<uintptr_t>(host) & (sizeof(T) - 1)) [[unlikely]]
+        ReportMisalignedAccess(host, sizeof(T));
+#endif
+}
+
+// The guest-order value at `host`.
+template <typename T>
+MKW_MEMORY_FORCE_INLINE T HostLoad(const uint8_t* host) {
+    if constexpr (sizeof(T) == 2) {
+        CheckAligned<T>(host);
+        return static_cast<T>(*reinterpret_cast<const HostHalf*>(host));
+    } else if constexpr (sizeof(T) == 4) {
+        CheckAligned<T>(host);
+        return static_cast<T>(*reinterpret_cast<const HostWord*>(host));
+    } else {
+        T value;
+        std::memcpy(&value, host, sizeof(T));
+        return value;
+    }
+}
+
+template <typename T>
+MKW_MEMORY_FORCE_INLINE void HostStore(uint8_t* host, T value) {
+    if constexpr (sizeof(T) == 2) {
+        CheckAligned<T>(host);
+        *reinterpret_cast<HostHalf*>(host) = static_cast<uint16_t>(value);
+    } else if constexpr (sizeof(T) == 4) {
+        CheckAligned<T>(host);
+        *reinterpret_cast<HostWord*>(host) = static_cast<uint32_t>(value);
+    } else
+        std::memcpy(host, &value, sizeof(T));
+}
+
 // Gekko stfs conversion is a bit-level narrowing operation.  In particular it
 // does not behave like a host double-to-float cast for values which were left
 // in double precision, and it has hardware-tested handling for tiny values.
@@ -176,9 +226,7 @@ MKW_MEMORY_NO_INLINE MKW_MEMORY_COLD void NoteWatchedWrite(uint32_t address, uin
 // (MemoryAlias, MemoryHw), which GuestFlat::Host folds.
 template <typename T>
 MKW_MEMORY_FORCE_INLINE T FlatLoadAlias(uint32_t address) {
-    T value{};
-    std::memcpy(&value, GuestFlat::Host(address), sizeof(T));
-    return MaybeByteSwap(value);
+    return MaybeByteSwap(HostLoad<T>(GuestFlat::Host(address)));
 }
 
 template <typename T>
@@ -187,16 +235,13 @@ MKW_MEMORY_FORCE_INLINE void FlatStoreAlias(uint32_t address, T value) {
     if (WriteWatched(address) || WriteWatched(address + sizeof(T) - 1)) [[unlikely]]
         NoteWatchedWrite(address, sizeof(T), static_cast<uint64_t>(value));
 #endif
-    const T swapped = MaybeByteSwap(value);
-    std::memcpy(GuestFlat::Host(address), &swapped, sizeof(T));
+    HostStore(GuestFlat::Host(address), MaybeByteSwap(value));
 }
 
 template <typename T>
 MKW_MEMORY_FORCE_INLINE T FlatLoad(uint32_t address) {
     MH3_NOTE_GUEST_ALIAS(address);
-    T value{};
-    std::memcpy(&value, GuestFlat::HostCached(address), sizeof(T));
-    return MaybeByteSwap(value);
+    return MaybeByteSwap(HostLoad<T>(GuestFlat::HostCached(address)));
 }
 
 template <typename T>
@@ -206,8 +251,7 @@ MKW_MEMORY_FORCE_INLINE void FlatStore(uint32_t address, T value) {
     if (WriteWatched(address) || WriteWatched(address + sizeof(T) - 1)) [[unlikely]]
         NoteWatchedWrite(address, sizeof(T), static_cast<uint64_t>(value));
 #endif
-    const T swapped = MaybeByteSwap(value);
-    std::memcpy(GuestFlat::HostCached(address), &swapped, sizeof(T));
+    HostStore(GuestFlat::HostCached(address), MaybeByteSwap(value));
 }
 
 // The host address of a paired-single access (ppc_isa_quantized_access.inc).
@@ -352,9 +396,7 @@ MKW_MEMORY_FORCE_INLINE bool ReadResolvedScalar(uint8_t* host, uint32_t rangeOff
     if (!host)
         return false;
 
-    T value{};
-    std::memcpy(&value, host + rangeOffset, sizeof(T));
-    outValue = MaybeByteSwap(value);
+    outValue = MaybeByteSwap(HostLoad<T>(host + rangeOffset));
     return true;
 }
 
@@ -365,8 +407,7 @@ MKW_MEMORY_FORCE_INLINE bool WriteResolvedScalar(uint8_t* host, uint32_t rangeOf
 #ifdef MH3_WRITE_WATCH
     return false; // every store goes through FlatStore's watch
 #endif
-    const T swapped = MaybeByteSwap(value);
-    std::memcpy(host + rangeOffset, &swapped, sizeof(T));
+    HostStore(host + rangeOffset, MaybeByteSwap(value));
     return true;
 }
 
@@ -448,11 +489,13 @@ struct ResolvedLoadPair {
 };
 
 MKW_MEMORY_FORCE_INLINE ResolvedLoadPair ReadResolvedPair16(uint8_t* host, uint32_t rangeOffset) {
-    uint32_t packed = 0;
-
-    if (!ReadResolvedScalar(host, rangeOffset, packed))
+    if (!host)
         return {};
 
+    // Two halfwords: only halfword-aligned, so a byte copy, not a word.
+    uint32_t packed;
+    std::memcpy(&packed, host + rangeOffset, sizeof(packed));
+    packed = ByteSwap32(packed);
     return {packed >> 16, packed & 0xFFFFu, true};
 }
 
@@ -466,7 +509,14 @@ MKW_MEMORY_FORCE_INLINE ResolvedLoadPair ReadResolvedPair32(uint8_t* host, uint3
 }
 
 MKW_MEMORY_FORCE_INLINE bool WriteResolvedPair16(uint8_t* host, uint32_t rangeOffset, uint32_t packed) {
-    return WriteResolvedScalar(host, rangeOffset, packed);
+    if (!host)
+        return false;
+#ifdef MH3_WRITE_WATCH
+    return false; // every store goes through FlatStore's watch
+#endif
+    const uint32_t swapped = ByteSwap32(packed);
+    std::memcpy(host + rangeOffset, &swapped, sizeof(swapped));
+    return true;
 }
 
 MKW_MEMORY_FORCE_INLINE bool WriteResolvedPair32(uint8_t* host, uint32_t rangeOffset, uint64_t packed) {
@@ -652,18 +702,13 @@ inline T Load(uint32_t address) {
     if (!CachedRam<T>(address)) {
         AuditHostAccess(address, sizeof(T));
 
-        if (const uint8_t* host = GuestFlat::HostPointer(address, sizeof(T))) {
-            T value;
-            std::memcpy(&value, host, sizeof(T));
-            return MemoryInline::MaybeByteSwap(value);
-        }
+        if (const uint8_t* host = GuestFlat::HostPointer(address, sizeof(T)))
+            return MemoryInline::MaybeByteSwap(MemoryInline::HostLoad<T>(host));
 
         return HardwareRead<T>(address);
     }
 #endif
-    T value;
-    std::memcpy(&value, GuestFlat::HostCached(address), sizeof(T));
-    return MemoryInline::MaybeByteSwap(value);
+    return MemoryInline::MaybeByteSwap(MemoryInline::HostLoad<T>(GuestFlat::HostCached(address)));
 }
 
 template <typename T>
@@ -673,8 +718,7 @@ inline void Store(uint32_t address, T value) {
         AuditHostAccess(address, sizeof(T));
 
         if (uint8_t* host = GuestFlat::HostPointer(address, sizeof(T))) {
-            const T swapped = MemoryInline::MaybeByteSwap(value);
-            std::memcpy(host, &swapped, sizeof(T));
+            MemoryInline::HostStore(host, MemoryInline::MaybeByteSwap(value));
             return;
         }
 
@@ -685,8 +729,7 @@ inline void Store(uint32_t address, T value) {
 #ifdef MH3_WRITE_WATCH
     MemoryInline::FlatStore<T>(address, value);
 #else
-    const T swapped = MemoryInline::MaybeByteSwap(value);
-    std::memcpy(GuestFlat::HostCached(address), &swapped, sizeof(T));
+    MemoryInline::HostStore(GuestFlat::HostCached(address), MemoryInline::MaybeByteSwap(value));
 #endif
 }
 } // namespace MemoryHost

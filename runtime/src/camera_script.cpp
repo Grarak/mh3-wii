@@ -27,6 +27,7 @@
 #include "guest_call.h"
 #include "guest_flat_memory.h"
 #include "memory.h"
+#include "memory_access.h"
 #include "port_check.h"
 
 #include <algorithm>
@@ -116,9 +117,7 @@ enum : uint32_t {
 };
 
 inline uint32_t Word(const uint8_t* p) {
-    uint32_t v;
-    std::memcpy(&v, p, 4);
-    return __builtin_bswap32(v);
+    return __builtin_bswap32(MemoryInline::HostLoad<uint32_t>(p));
 }
 
 inline float Float(const uint8_t* p) {
@@ -131,8 +130,7 @@ inline float Float(const uint8_t* p) {
 inline void PutFloat(uint8_t* p, float f) {
     uint32_t v;
     std::memcpy(&v, &f, 4);
-    v = __builtin_bswap32(v);
-    std::memcpy(p, &v, 4);
+    MemoryInline::HostStore(p, __builtin_bswap32(v));
 }
 
 // Key `k`'s pose into the work `w` (word copies, as lfs/stfs copy them).

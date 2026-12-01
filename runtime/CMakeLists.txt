@@ -21,6 +21,12 @@ option(MH3_ENABLE_COLLISION_CHECK "Build isolated Dolphin collision counterexamp
 option(MH3_WRITE_WATCH "Debug: report the guest code storing to MH3_WRITE_WATCH=START,LENGTH (rebuilds all generated code)" OFF)
 option(MH3_AUDIT_HOST_ACCESS "Debug: keep the checked host memory path and report each place passing anything but cached RAM" OFF)
 
+option(MH3_CHECK_ALIGNMENT "Debug: report the translated functions making misaligned guest halfword or word accesses (rebuilds all generated code); builds without NDEBUG always check" OFF)
+
+if(MH3_CHECK_ALIGNMENT)
+  add_compile_definitions(MH3_CHECK_ALIGNMENT=1)
+endif()
+
 if(MH3_AUDIT_HOST_ACCESS)
   add_compile_definitions(MH3_AUDIT_HOST_ACCESS=1)
 endif()
