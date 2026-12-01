@@ -138,8 +138,16 @@ static void VerifyModule(CpuContext* cpu, const char* name, uint32_t base, uint3
     // The village, or the City's network screen.
     if (std::string_view(name) == "map_village.rso" || std::string_view(name) == "net_data.rso")
         FinishVillageBoot();
-    // Issue #30: the module's embedded strings, once it is linked.
-    if (std::string_view(name) == "net_data.rso")
+    // An imported language's texts, into the module's pointers once it is
+    // linked: every load, wherever it is linked (quest_data has a second
+    // lifetime in the field, the result screen's).
+    if (const std::string_view module(name); module == "demo_data.rso")
+        LanguagePack::PatchDemoData(base);
+    else if (module.starts_with("quest_data.rso"))
+        LanguagePack::PatchQuestData(base);
+    else if (module == "com_data.rso")
+        LanguagePack::PatchComData(base);
+    else if (module == "net_data.rso")
         LanguagePack::PatchNetData(base);
     // The map's loading screen: extract the audio streams it played before.
     if (std::string_view(name).starts_with("map"))
@@ -299,7 +307,6 @@ extern "C" void func_8086907C(CpuContext*);
 extern "C" void MH3_ComProlog(CpuContext* cpu) {
     using namespace ComBinding;
     VerifyModule(cpu, "com_data.rso", Base, Text, Size, Checksum);
-    LanguagePack::PatchComData(Base); // issue #30
     func_8086907C(cpu);
 }
 REGISTER_NATIVE_FUNCTION_AS(0x8086907C, MH3_ComProlog, "MH3_ComProlog");
@@ -316,7 +323,6 @@ extern "C" void func_80992FC8(CpuContext*);
 extern "C" void MH3_DemoProlog(CpuContext* cpu) {
     using namespace DemoBinding;
     VerifyModule(cpu, "demo_data.rso", Base, Text, Size, Checksum);
-    LanguagePack::PatchDemoData(Base);
     func_80992FC8(cpu);
 }
 REGISTER_NATIVE_FUNCTION_AS(0x80992FC8, MH3_DemoProlog, "MH3_DemoProlog");
@@ -325,7 +331,6 @@ extern "C" void func_809D60C4(CpuContext*);
 extern "C" void MH3_QuestProlog(CpuContext* cpu) {
     using namespace QuestBinding;
     VerifyModule(cpu, "quest_data.rso", Base, Text, Size, Checksum);
-    LanguagePack::PatchQuestData(Base); // issue #30
     func_809D60C4(cpu);
 }
 REGISTER_NATIVE_FUNCTION_AS(0x809D60C4, MH3_QuestProlog, "MH3_QuestProlog");

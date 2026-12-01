@@ -19,6 +19,7 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <span>
 #include <unordered_map>
@@ -45,6 +46,12 @@ struct MessageTable {
 };
 
 constexpr MessageTable kMessages[]{{0x80608928, 24}, {0x8060AEB0, 9}};
+
+// main.dol's texts reached by plain pointers in its data (issue #30), as
+// main.2.N: the English names of the Chief's son, the Veggie Elder, Cha-Cha
+// and the lost Shakalaka kid, and the 【Yes】 and 【No】 of Cha-Cha's choices.
+constexpr uint32_t kExecutableTextsEntry = std::size(kMessages);
+constexpr uint32_t kExecutableTexts[]{0x8060DE98, 0x8060DEA4, 0x807960C0, 0x8060DEB8, 0x8060DECC, 0x8060DED8};
 
 // A Japanese glyph (20 by 20) keeps its share of the 24-pixel quad a 32-pixel
 // cell fills.
@@ -73,6 +80,10 @@ struct Item {
     uint32_t file, entry, word; // the word, or a quest field's number
     std::string english;
     uint32_t offset = 0, bytes = 0; // a quest field
+
+    // More pointers to the same text, patched with it: module words, or
+    // main.dol addresses.
+    std::vector<uint32_t> also;
 };
 
 std::string Key(uint32_t file, uint32_t entry, uint32_t word) {
@@ -195,6 +206,112 @@ Overlay ParseOverlay(Bytes data) {
     return overlay;
 }
 
+// Whether a module's string is text to translate: two letters in a row, no
+// Japanese (the European modules keep a few unused Japanese strings) and not
+// a name or a path (no space, a '/', '_' or '.').
+bool Translatable(std::string_view text) {
+    const auto letter = [](char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'); };
+    bool letters = false;
+
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (uint8_t(text[i]) >= 0xE3 && uint8_t(text[i]) <= 0xE9)
+            return false;
+
+        letters |= i + 1 < text.size() && letter(text[i]) && letter(text[i + 1]);
+    }
+
+    if (text.find_first_of(" \n") == std::string_view::npos && text.find_first_of("/_.") != std::string_view::npos)
+        return false;
+
+    return letters;
+}
+
+// Whether a module's data holds a whole string at `at`.
+bool StringAt(std::span<const uint8_t> data, uint32_t at) {
+    if (at >= data.size() || (at && data[at - 1]))
+        return false;
+
+    size_t end = at;
+
+    while (end < data.size() && data[end]) {
+        if (data[end] < 0x20 && data[end] != '\n')
+            return false;
+
+        ++end;
+    }
+
+    return end < data.size() && end > at;
+}
+
+using Range = std::pair<uint32_t, uint32_t>;
+
+// A module's English texts and the pointers (slots) to each. The language
+// tables give most: six pointers in a row, English twice then French,
+// German, Italian and Spanish, to a table of text pointers each or to one text
+// each. The ranges (file offsets) hold English reached some other way.
+std::map<uint32_t, std::vector<uint32_t>> EnglishTexts(const Overlay& overlay, std::span<const Range> ranges) {
+    const std::span<const uint8_t> d = overlay.data;
+    std::map<uint32_t, std::vector<uint32_t>> pointers; // text -> slots
+    std::set<uint32_t> english;
+
+    for (const auto& [slot, target] : overlay.slots)
+        pointers[target].push_back(slot);
+
+    const auto target = [&](uint32_t slot) -> std::optional<uint32_t> {
+        const auto found = overlay.slots.find(slot);
+        return found == overlay.slots.end() ? std::nullopt : std::optional(found->second);
+    };
+
+    for (const auto& [slot, first] : overlay.slots) {
+        std::optional<uint32_t> group[6];
+
+        for (uint32_t k = 0; k < 6; ++k)
+            group[k] = target(slot + k * 4);
+
+        // A group starts where the pointer before is not English too.
+        if (std::any_of(std::begin(group), std::end(group), [](const auto& t) { return !t; }) || *group[0] != *group[1] || target(slot - 4) == group[0])
+            continue;
+
+        if (std::all_of(std::begin(group), std::end(group), [&](const auto& t) { return overlay.slots.contains(*t); })) {
+            std::set<uint32_t> starts;
+
+            for (const auto& t : group)
+                starts.insert(*t);
+
+            for (uint32_t k = *group[0]; overlay.slots.contains(k) && StringAt(d, overlay.slots.at(k)) && (k == *group[0] || !starts.contains(k)); k += 4)
+                english.insert(overlay.slots.at(k));
+        } else if (std::all_of(std::begin(group), std::end(group), [&](const auto& t) { return StringAt(d, *t); })) {
+            english.insert(*group[0]);
+        }
+    }
+
+    for (const auto& [text, slots] : pointers)
+        for (const auto& [from, to] : ranges)
+            if (text >= from && text < to && StringAt(d, text))
+                english.insert(text);
+
+    std::map<uint32_t, std::vector<uint32_t>> texts;
+
+    for (const uint32_t text : english)
+        if (Translatable(TextAt(d, text))) {
+            auto& slots = texts[text] = pointers[text];
+            std::sort(slots.begin(), slots.end());
+        }
+
+    return texts;
+}
+
+// The modules whose English the catalogue takes this way.
+struct ModuleTexts {
+    uint32_t file;
+    std::span<const Range> ranges;
+};
+
+constexpr Range kDemoRanges[]{{0x2ABF0, 0x2ACE0}};  // the Arena menu's help
+constexpr Range kComRanges[]{{0x45B68, 0x46990}};   // its messages (only English)
+constexpr Range kNetRanges[]{{0x062F0, 0x07700}};   // its messages, then Spanish
+const ModuleTexts kModuleTexts[]{{kDemoData, kDemoRanges}, {kQuestData, {}}, {kComData, kComRanges}, {kNetData, kNetRanges}};
+
 // main.dol: guest address to file offset.
 struct Executable {
     Bytes data;
@@ -214,6 +331,22 @@ struct Executable {
 
     uint32_t Pointer(uint32_t address) const {
         return Word(data, Offset(address));
+    }
+
+    // The data sections' words holding `value`, by address.
+    std::vector<uint32_t> WordsEqualTo(uint32_t value) const {
+        const std::span<const uint8_t> d = data;
+        std::vector<uint32_t> found;
+
+        for (uint32_t i = 7; i < 18; ++i) {
+            const uint32_t from = Word(d, i * 4), at = Word(d, 0x48 + i * 4), size = Word(d, 0x90 + i * 4);
+
+            for (uint32_t k = 0; size && k + 4 <= size && from + k + 4 <= d.size(); k += 4)
+                if (Word(d, from + k) == value)
+                    found.push_back(at + k);
+        }
+
+        return found;
     }
 };
 
@@ -262,31 +395,54 @@ Status Catalogue(DiscImage& disc, const Executable& executable, std::vector<Item
             items.push_back({kDemoData, 0, slot / 4, TextAt(demo.data, demo.slots.at(slot))});
     }
 
-    // Issue #30: labels embedded in RSO modules' data, reached by the modules'
-    // own pointer slots (their ADDR32 relocations). The file offsets of the
-    // European strings, as identified in the issue; more can be added here.
-    const auto overlayStrings = [&](uint32_t file, const uint32_t* offsets, size_t count) {
-        const Overlay overlay = ParseOverlay(disc.ReadFile(kFileNames[file]));
-        std::unordered_map<uint32_t, uint32_t> slotAt; // data offset -> slot
+    // The rest of demo_data's English, and quest_data's, com_data's and
+    // net_data's (issue #30): one key a text, at its lowest pointer, the other
+    // pointers to it patched with it. A demo_data text that already has a key
+    // gets its other pointers.
+    std::map<uint32_t, size_t> demoItems; // slot -> item
 
-        for (const auto& [slot, at] : overlay.slots)
-            slotAt[at] = slot;
+    for (size_t i = 0; i < items.size(); ++i)
+        if (items[i].file == kDemoData)
+            demoItems[items[i].word * 4] = i;
 
-        for (size_t i = 0; i < count; ++i)
-            if (const auto found = slotAt.find(offsets[i]); found != slotAt.end())
-                items.push_back({file, 0, found->second / 4, TextAt(overlay.data, offsets[i])});
-    };
+    for (const auto& module : kModuleTexts) {
+        const Overlay overlay = module.file == kDemoData ? demo : ParseOverlay(disc.ReadFile(kFileNames[module.file]));
 
-    constexpr uint32_t kQuestDataStrings[]{0x5AE48, 0x5AE58, 0x5AE68, 0x5AE9C, 0x5AEA8, 0x5AEBC, 0x5AED0, 0x5AF50, 0x5AF64, 0x5B03C, 0x5B0F8, 0x5B1B8};
-    overlayStrings(kQuestData, kQuestDataStrings, std::size(kQuestDataStrings));
-    constexpr uint32_t kComDataStrings[]{0x46708}; // "Friend registered"
-    overlayStrings(kComData, kComDataStrings, std::size(kComDataStrings));
-    constexpr uint32_t kNetDataStrings[]{0x5254}; // "CAPCOM ID Selection"
-    overlayStrings(kNetData, kNetDataStrings, std::size(kNetDataStrings));
+        for (const auto& [text, slots] : EnglishTexts(overlay, module.ranges)) {
+            std::vector<uint32_t> words;
+            size_t keyed = items.size();
+
+            for (const uint32_t slot : slots)
+                if (const auto found = demoItems.find(slot); module.file == kDemoData && found != demoItems.end())
+                    keyed = std::min(keyed, found->second);
+                else
+                    words.push_back(slot / 4);
+
+            if (keyed < items.size()) {
+                items[keyed].also.insert(items[keyed].also.end(), words.begin(), words.end());
+                continue;
+            }
+
+            items.push_back({module.file, 0, words.front(), TextAt(overlay.data, text)});
+            items.back().also.assign(words.begin() + 1, words.end());
+        }
+    }
 
     for (uint32_t table = 0; table < std::size(kMessages); ++table)
         for (uint32_t i = 0; i < kMessages[table].count; ++i)
             items.push_back({kExecutable, table, i, TextAt(executable.data, executable.Offset(executable.Pointer(kMessages[table].slots + i * 4)))});
+
+    // main.dol's names of the people met outside the village, and Cha-Cha's
+    // choices (main.2.N): every data word pointing to one is patched.
+    for (uint32_t i = 0; i < std::size(kExecutableTexts); ++i) {
+        const std::vector<uint32_t> slots = executable.WordsEqualTo(kExecutableTexts[i]);
+
+        if (slots.empty())
+            continue;
+
+        items.push_back({kExecutable, kExecutableTextsEntry, i, TextAt(executable.data, executable.Offset(kExecutableTexts[i]))});
+        items.back().also = slots;
+    }
 
     for (const uint32_t file : {kQuest00, kQuest01, kQuest03}) {
         const Bytes bytes = disc.ReadFile(kFileNames[file]);
@@ -840,8 +996,13 @@ Status Build(const std::filesystem::path& gameData, const std::string& code, con
 
             pack.fields.push_back({item.file, item.entry, item.offset, item.bytes, TextHash(item.english.c_str()), store(text)});
         } else {
-            const uint32_t slot = item.file == kExecutable ? kMessages[item.entry].slots + item.word * 4 : item.word;
-            pack.references.push_back({item.file, item.entry, slot, store(text)});
+            const uint32_t at = store(text);
+
+            if (item.file != kExecutable || item.entry < std::size(kMessages))
+                pack.references.push_back({item.file, item.entry, item.file == kExecutable ? kMessages[item.entry].slots + item.word * 4 : item.word, at});
+
+            for (const uint32_t slot : item.also)
+                pack.references.push_back({item.file, item.entry, slot, at});
         }
     }
 
