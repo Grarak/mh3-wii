@@ -18,6 +18,8 @@
 //              (+0x15060), half for a space or a narrow glyph; a newline
 //              returns to the line's start x and moves y on by the width
 //   0x8005BB58 FontPutGlyph(x, y, index), its glyph quad: see PutGlyph
+//   0x8005CAC8 FontTypeText(x, y, colour, count, text): a typewriter's text,
+//              its first `count` characters: see TypeText
 //
 // The original walked the table from its first code for every character: on
 // the MH3SP notice screen flKnjMsgNumPtr took 37.7% of the game thread (on a
@@ -31,11 +33,13 @@
 // larger atlas holding the European glyphs at their cells.
 #include "abi_bridge.h"
 #include "fatal.h"
+#include "guest_call.h"
 #include "guest_flat_memory.h"
 #include "language_pack.h"
 #include "memory.h"
 #include "port_check.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -202,33 +206,6 @@ uint32_t GlyphColumns(uint32_t text) {
     return GlyphNarrow(font, GlyphIndex(GlyphMap(), Utf8Next(p))) == 1 ? 1 : 2;
 }
 
-// Issue #29 (the FixI patch attached to the issue, reviewed): FontTypeText
-// (0x8005CAC8) reveals dialogue by counting characters, but passes that count
-// to flKnjMsgNumPtr as a display-column limit, so CJK text (two columns per
-// glyph) shows only half. The patch's helper converts the revealed character
-// count to the columns of the first N characters with the same glyph table,
-// newlines excluded; this is that conversion.
-uint32_t ColumnsOfFirstChars(uint32_t text, uint32_t maxChars) {
-    const uint32_t font = FlatRead32(kFontWork);
-    const uint16_t* map = GlyphMap();
-    const uint8_t* p = GuestFlat::Host(text);
-    uint32_t columns = 0, chars = 0;
-
-    while (chars < maxChars) {
-        const uint32_t code = Utf8Next(p);
-
-        if (!code)
-            break;
-
-        ++chars;
-
-        if (code != '\n')
-            columns += Columns(font, map, code);
-    }
-
-    return columns;
-}
-
 // 0x8005BB58: the glyph's quad into the next record of the bank (+0x50) the
 // font fills (84 bytes from +0x54 + bank * 0x15000: four corners of x, y and
 // z, their texture coordinates from the glyph's 32-pixel cell in a 16-wide
@@ -337,6 +314,216 @@ void PutsText(uint32_t text, uint32_t index) {
     }
 }
 
+// 0x8005BEA4: the bytes of the character at p: 1 for a single byte, 2 or 3
+// for a whole UTF-8 sequence, 0 for a broken or cut one.
+uint32_t Utf8Size(const uint8_t* p) {
+    const uint32_t lead = p[0];
+    const auto follows = [](uint8_t c) { return uint32_t(c) - 0x80 < 0x40; };
+
+    if (lead < 0x80)
+        return 1;
+
+    if (lead - 0xC0 < 0x20)
+        return follows(p[1]) ? 2 : 0;
+
+    if (lead - 0xE0 < 0x10)
+        return follows(p[1]) && follows(p[2]) ? 3 : 0;
+
+    return 0;
+}
+
+// 0x8005B994 flKnjMsgNum: the characters of a text, newlines not counted.
+int32_t Characters(const uint8_t* p) {
+    int32_t count = 0;
+
+    while (const uint32_t code = Utf8Next(p))
+        if (code != '\n')
+            ++count;
+
+    return count;
+}
+
+// The text after its first `count` characters (newlines not counted), or
+// nullptr if it has fewer.
+const uint8_t* AfterCharacters(const uint8_t* p, int32_t count) {
+    for (int32_t seen = 0; seen < count;) {
+        const uint32_t code = Utf8Next(p);
+
+        if (!code)
+            return nullptr;
+
+        if (code != '\n')
+            ++seen;
+    }
+
+    return p;
+}
+
+// The font's pen (0x8005B780 flfntSetPos) and colour (0x8005B804
+// flfntSetColor: one of the 16 colours at 0x8058BB90); without a font work
+// neither does anything.
+void SetPen(int32_t x, int32_t y) {
+    if (const uint32_t font = FlatRead32(kFontWork)) {
+        FlatWrite32(font + 0x15068, uint32_t(x));
+        FlatWrite32(font + 0x1506C, uint32_t(y));
+    }
+}
+
+void SetColour(int32_t colour) {
+    if (const uint32_t font = FlatRead32(kFontWork); font && colour >= 0 && colour < 16)
+        FlatWrite32(font + 0x15078, FlatRead32(0x8058BB90 + uint32_t(colour) * 4));
+}
+
+// 0x8005B7A4 flfntGetPosX and 0x8005B75C flfntGetSizeY (0 without a font).
+int32_t PenX() {
+    const uint32_t font = FlatRead32(kFontWork);
+    return font ? int16_t(FlatRead32(font + 0x15068)) : 0;
+}
+
+int32_t LineHeight() {
+    const uint32_t font = FlatRead32(kFontWork);
+    return font ? int16_t(FlatRead32(font + 0x15064)) : 0;
+}
+
+// atoi (0x80461D34) of a colour code's two characters.
+int32_t ColourNumber(const uint8_t* digits) {
+    int32_t i = 0, sign = 1, value = 0;
+
+    while (i < 2 && (digits[i] == ' ' || (digits[i] >= '\t' && digits[i] <= '\r')))
+        ++i;
+
+    if (i < 2 && (digits[i] == '-' || digits[i] == '+'))
+        sign = digits[i++] == '-' ? -1 : 1;
+
+    for (; i < 2 && digits[i] >= '0' && digits[i] <= '9'; ++i)
+        value = value * 10 + (digits[i] - '0');
+
+    return sign * value;
+}
+
+// FontTypeText (0x8005CAC8): a dialogue's text as its typewriter has revealed
+// it, `count` characters, from x, y in colour `colour` (a "~C" and two digits
+// in the text change it, a newline goes down a line). It plays the typing
+// sound (sysSE_req 0x21) when the count changed since the last call, and
+// answers 1 once everything shows (or there is nothing), else 0.
+//
+// The original measured the revealed part with flKnjMsgNumPtr, which counts
+// display columns, from a count of characters. Every European glyph takes one
+// column, but an imported language's wide glyphs (Chinese, Japanese) take
+// two, so only half of such a text ever showed (issue #29). Here the revealed
+// part is `count` characters. The original also copied the text into a
+// 304-byte buffer and each line into a 256-byte one, which a long translated
+// text (3 bytes a character) overruns; this reads the text in place and draws
+// a long line in pieces. A single-byte character followed by a multi-byte
+// one is copied with it, as the original does: the multi-byte one can show a
+// step early.
+uint32_t TypeText(CpuContext* cpu) {
+    const int32_t x = int32_t(cpu->gpr[3]), colour = int16_t(cpu->gpr[5]);
+    int32_t y = int32_t(cpu->gpr[4]), count = int32_t(cpu->gpr[6]);
+    const uint32_t text = cpu->gpr[7];
+
+    if (!TextColumns(text))
+        return 1;
+
+    const uint8_t* const start = GuestFlat::Host(text);
+    const int32_t total = Characters(start);
+
+    if (!total)
+        return 1;
+
+    if (!count)
+        return 0;
+
+    count = std::min(count, total);
+    const uint8_t* const end = AfterCharacters(start, count);
+
+    if (!end)
+        return 1;
+
+    constexpr uint32_t kShown = 0x80796DA0, kShownBefore = 0x80796DA2; // s16 each
+    FlatWrite16(kShownBefore, FlatRead16(kShown));
+    SetPen(x, y);
+    SetColour(colour);
+    const int32_t lineHeight = LineHeight();
+
+    // The line so far, in the frame: flfntFontPuts (0x8005BAB4) takes a guest
+    // text. It reads r29 as the glyph to start from (see PutsText), which in
+    // the original is 0x80000000 here.
+    constexpr uint32_t kLine = 0x200;
+    GuestFrame frame(cpu, kLine + 0x20);
+    GuestCall call{cpu};
+    const uint32_t line = frame[0x10];
+    uint32_t length = 0;
+
+    const auto flush = [&] {
+        if (!length)
+            return false;
+
+        MemoryInline::FlatWrite8(line + length, 0);
+        cpu->gpr[29] = 0x80000000u;
+        call(0x8005BAB4, {line});
+        length = 0;
+        return true;
+    };
+
+    const auto copy = [&](const uint8_t*& p, uint32_t bytes) {
+        // A line longer than the buffer: draw what it holds and go on from the
+        // pen, as after a colour change.
+        if (length + bytes >= kLine && flush())
+            SetPen(PenX(), y);
+
+        for (uint32_t i = 0; i < bytes; ++i)
+            MemoryInline::FlatWrite8(line + length++, *p++);
+    };
+
+    const auto newline = [&](const uint8_t*& p) {
+        ++p;
+        flush();
+        y += lineHeight;
+        SetPen(x, y);
+    };
+
+    for (const uint8_t* p = start; p < end;) {
+        if (const uint32_t bytes = Utf8Size(p); bytes > 1) {
+            copy(p, bytes);
+            continue;
+        }
+
+        if (const uint32_t next = Utf8Size(p + 1); next > 1) {
+            if (*p == '\n') {
+                newline(p);
+            } else {
+                copy(p, 1);
+                copy(p, next);
+            }
+
+            continue;
+        }
+
+        if (p[0] == '~' && p[1] == 'C') {
+            const uint8_t digits[2] = {p[2], p[3]};
+            p += 4;
+
+            if (flush())
+                SetPen(PenX(), y);
+
+            SetColour(ColourNumber(digits));
+        } else if (*p == '\n') {
+            newline(p);
+        } else {
+            copy(p, 1);
+        }
+    }
+
+    flush();
+    FlatWrite16(kShown, uint16_t(count));
+
+    if (int16_t(count) != int16_t(FlatRead16(kShownBefore)))
+        call(0x800DBC94, {0x21}); // sysSE_req: the typing sound
+
+    return count < total ? 0 : 1;
+}
+
 [[maybe_unused]] void GlyphIndexPort(CpuContext* cpu) {
     cpu->gpr[3] = GlyphIndex(GlyphMap(), cpu->gpr[3]);
 }
@@ -379,22 +566,11 @@ extern "C" void MH3_FontTextColumns(CpuContext* ctx) {
 REGISTER_NATIVE_FUNCTION_AS(0x8005B83C, MH3_FontTextColumns, "FontTextColumns");
 
 extern "C" void MH3_FlKnjMsgNumPtr(CpuContext* ctx) {
-    // Issue #29: FontTypeText's call site passes its revealed-character count
-    // as the column limit; convert it to columns first. Other callers pass
-    // real column limits and are untouched.
-    constexpr uint32_t kFontTypeText = 0x8005CAC8, kFontTypeTextEnd = 0x8005C174;
-    const bool fromTypewriter = ctx->lr >= kFontTypeText && ctx->lr < kFontTypeTextEnd;
-    uint32_t text = ctx->gpr[3];
-    int32_t limit = int32_t(ctx->gpr[4]);
-
-    if (fromTypewriter && limit > 0)
-        limit = int32_t(ColumnsOfFirstChars(text, uint32_t(limit)));
-
 #ifdef MH3_DEVELOPMENT
-    if (!fromTypewriter && PortCheck::RunPurePrecise("flKnjMsgNumPtr", ctx->gpr[1], PortCheck::Returns::Gpr3, func_8005B8DC, TextAfterColumnsPort)) [[unlikely]]
+    if (PortCheck::RunPurePrecise("flKnjMsgNumPtr", ctx->gpr[1], PortCheck::Returns::Gpr3, func_8005B8DC, TextAfterColumnsPort)) [[unlikely]]
         return;
 #endif
-    ctx->gpr[3] = TextAfterColumns(text, limit);
+    ctx->gpr[3] = TextAfterColumns(ctx->gpr[3], int32_t(ctx->gpr[4]));
 }
 REGISTER_NATIVE_FUNCTION_AS(0x8005B8DC, MH3_FlKnjMsgNumPtr, "flKnjMsgNumPtr");
 
@@ -415,3 +591,11 @@ extern "C" void MH3_FontPutsText(CpuContext* ctx) {
     PutsText(ctx->gpr[3], ctx->gpr[29]);
 }
 REGISTER_NATIVE_FUNCTION_AS(0x8005C040, MH3_FontPutsText, "FontPutsText");
+
+// The typewriter's text: a C port (TypeText), not checked against the
+// original, which shows only half of a text in wide glyphs.
+extern "C" void MH3_FontTypeText(CpuContext* ctx) {
+    const uint32_t result = TypeText(ctx);
+    ctx->gpr[3] = result;
+}
+REGISTER_NATIVE_FUNCTION_AS(0x8005CAC8, MH3_FontTypeText, "FontTypeText");
