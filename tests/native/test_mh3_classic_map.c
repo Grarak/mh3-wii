@@ -190,11 +190,39 @@ static void read_sticks(void) {
     CHECK(sticks.length[1] == 127 && sticks.degrees[1] == 0 && sticks.direction[1] == 8 && sticks.buttons == (0x1000 | 0x400 | 0x4), "right 0x%x", sticks.buttons);
 }
 
+static void options(void) {
+    CHECK(mh3_classic_swap_start_select(MH3_CL_PLUS | MH3_CL_A) == (MH3_CL_MINUS | MH3_CL_A), "swap +");
+    CHECK(mh3_classic_swap_start_select(MH3_CL_MINUS) == MH3_CL_PLUS, "swap -");
+    CHECK(mh3_classic_swap_start_select(MH3_CL_PLUS | MH3_CL_MINUS) == (MH3_CL_PLUS | MH3_CL_MINUS), "swap both");
+
+    /* A chord split over two reports 10 ms apart shows as one. */
+    mh3_chord_window w = {0};
+    CHECK(mh3_chord_window_apply(&w, MH3_CL_X, 0.000) == 0, "X held back");
+    CHECK(mh3_chord_window_apply(&w, MH3_CL_X | MH3_CL_A, 0.010) == (MH3_CL_X | MH3_CL_A), "X and A together");
+    CHECK(mh3_chord_window_apply(&w, MH3_CL_X | MH3_CL_A, 0.020) == (MH3_CL_X | MH3_CL_A), "held");
+    CHECK(mh3_chord_window_apply(&w, 0, 0.030) == 0, "let go");
+
+    /* A lone press shows once the window passes; other buttons at once. */
+    CHECK(mh3_chord_window_apply(&w, MH3_CL_B | MH3_CL_R, 1.000) == MH3_CL_R, "B held back, R not");
+    CHECK(mh3_chord_window_apply(&w, MH3_CL_B | MH3_CL_R, 1.020) == MH3_CL_R, "B still waits");
+    CHECK(mh3_chord_window_apply(&w, MH3_CL_B | MH3_CL_R, 1.040) == (MH3_CL_B | MH3_CL_R), "B late");
+
+    /* With B down, a new face button does not wait. */
+    CHECK(mh3_chord_window_apply(&w, MH3_CL_B | MH3_CL_Y, 1.050) == (MH3_CL_B | MH3_CL_Y), "Y with B down");
+    CHECK(mh3_chord_window_apply(&w, 0, 1.060) == 0, "all let go");
+
+    /* A tap shorter than the window still shows, for one report. */
+    CHECK(mh3_chord_window_apply(&w, MH3_CL_A, 2.000) == 0, "tap held back");
+    CHECK(mh3_chord_window_apply(&w, 0, 2.010) == MH3_CL_A, "tap shows when let go");
+    CHECK(mh3_chord_window_apply(&w, 0, 2.020) == 0, "then released");
+}
+
 int main(void) {
     buttons();
     sticks();
     clamp();
     read_sticks();
+    options();
 
     if (failures) {
         fprintf(stderr, "%d Classic mapping checks failed\n", failures);

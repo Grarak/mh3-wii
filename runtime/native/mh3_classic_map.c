@@ -1,7 +1,6 @@
 #include "mh3_classic_map.h"
 
 #include <math.h>
-#include <stdlib.h>
 
 /* Vita sticks rest within about 10 of 128 and reach 0/255 along the axes. */
 const mh3_stick_curve mh3_vita_stick_curve = {0.30f, 0.90f, 0.80f};
@@ -125,17 +124,34 @@ static float vita_axis(uint8_t value) {
     return clampf(((float)value - 128.0f) / 127.0f, -1.0f, 1.0f);
 }
 
-/* Issue #31: MH3_SWAP_START_SELECT=1 swaps Start/Select, as on the PSP
- * Monster Hunters (Start opens the menu, Select kicks). */
-static int swap_start_select(void) {
-    static int cached = -1;
+uint16_t mh3_classic_swap_start_select(uint16_t buttons) {
+    const uint16_t plus = buttons & MH3_CL_PLUS, minus = buttons & MH3_CL_MINUS;
+    return (uint16_t)((buttons & ~(MH3_CL_PLUS | MH3_CL_MINUS)) | (plus ? MH3_CL_MINUS : 0) | (minus ? MH3_CL_PLUS : 0));
+}
 
-    if (cached < 0) {
-        const char *v = getenv("MH3_SWAP_START_SELECT");
-        cached = v && v[0] == '1';
+uint16_t mh3_chord_window_apply(mh3_chord_window *window, uint16_t buttons, double seconds) {
+    const uint16_t face = MH3_CL_A | MH3_CL_B | MH3_CL_X | MH3_CL_Y;
+    const uint16_t held = buttons & face, fresh = held & ~window->shown & ~window->pending;
+
+    if (window->pending) {
+        /* Shown with the next face button, when one is let go (it still shows
+         * for this report), or late. */
+        if (fresh || (window->pending & ~held) || seconds - window->since >= MH3_CHORD_WINDOW) {
+            buttons |= window->pending;
+            window->pending = 0;
+        } else {
+            buttons &= (uint16_t)~window->pending;
+        }
+    } else if (fresh && !window->shown) {
+        /* Only a first face button waits: with one already down, a chord
+         * pressed in the same report is out of reach. */
+        window->pending = fresh;
+        window->since = seconds;
+        buttons &= (uint16_t)~fresh;
     }
 
-    return cached;
+    window->shown = (uint16_t)(buttons & face);
+    return buttons;
 }
 
 void mh3_vita_pad_to_classic(const mh3_vita_pad *pad, mh3_classic_state *out) {
@@ -152,18 +168,8 @@ void mh3_vita_pad_to_classic(const mh3_vita_pad *pad, mh3_classic_state *out) {
     mh3_classic_state state = {0};
 
     for (unsigned i = 0; i < sizeof buttons / sizeof buttons[0]; ++i)
-        if (pad->buttons & buttons[i].vita) {
-            uint16_t classic = buttons[i].classic;
-
-            if (swap_start_select()) {
-                if (classic == MH3_CL_PLUS)
-                    classic = MH3_CL_MINUS;
-                else if (classic == MH3_CL_MINUS)
-                    classic = MH3_CL_PLUS;
-            }
-
-            state.buttons |= classic;
-        }
+        if (pad->buttons & buttons[i].vita)
+            state.buttons |= buttons[i].classic;
     if (pad->lt > 128)
         state.buttons |= MH3_CL_ZL;
 

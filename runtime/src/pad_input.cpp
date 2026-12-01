@@ -31,7 +31,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 
@@ -152,58 +151,8 @@ uint16_t MapButtons(uint32_t held, uint32_t map) {
 }
 
 void PressesAndReleases(uint32_t set, uint32_t held, uint32_t previous, uint32_t pressed, uint32_t released) {
-    const uint16_t now = R16(set + held), prev = R16(set + previous);
-    const uint16_t edge = now & ~prev;
-
-    // Issue #31: chord moves (Triangle+Circle and the like) need same-step
-    // edges, but the host samples the pad less often than the game steps, so a
-    // chord can split across steps. With MH3_CHORD_LATCH=1, an edge latched
-    // over the last two steps still counts while its button is held as part
-    // of a chord (two or more buttons held) — lone presses are unchanged.
-    static const bool chordLatch = [] {
-        const char* v = std::getenv("MH3_CHORD_LATCH");
-        return v && v[0] == '1';
-    }();
-
-    if (chordLatch) {
-        struct Latch {
-            uint32_t set = 0;
-            uint16_t edges[2] = {0, 0};
-            unsigned slot = 0;
-        };
-        static Latch latches[10];
-        Latch* latch = nullptr;
-
-        for (auto& l : latches)
-            if (l.set == set) {
-                latch = &l;
-                break;
-            }
-
-        if (!latch)
-            for (auto& l : latches)
-                if (!l.set) {
-                    l.set = set;
-                    latch = &l;
-                    break;
-                }
-
-        if (latch) {
-            const uint16_t recent = latch->edges[0] | latch->edges[1];
-            latch->edges[latch->slot] = edge;
-            latch->slot = (latch->slot + 1) & 1;
-            // Only when a chord is held: a lone button's edge never repeats.
-            if (now & (now - 1))
-                W16(set + pressed, edge | (recent & now));
-            else
-                W16(set + pressed, edge);
-            W16(set + released, prev & ~now);
-            return;
-        }
-    }
-
-    W16(set + pressed, edge);
-    W16(set + released, prev & ~now);
+    W16(set + pressed, R16(set + held) & ~R16(set + previous));
+    W16(set + released, R16(set + previous) & ~R16(set + held));
 }
 
 // A held set repeats 13 ticks after it last changed, then every 3 ticks (the

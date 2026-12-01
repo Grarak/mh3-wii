@@ -28,11 +28,15 @@ stays live during playback.
 | − | SELECT | SELECT | Per control style |
 | HOME | — | L3 + R3 | HOME Menu |
 
-`MH3_SWAP_START_SELECT=1` swaps START and SELECT, as on the PSP Monster
-Hunters (Start opens the pause menu, Select kicks). `MH3_CHORD_LATCH=1`
-lets chord moves (△+○ and the like) see their buttons pressed within the
-last two steps, not only in the same one — the Vita samples the pad every
-4 ms while the game steps per frame, which can split a chord.
+Two launcher settings change the buttons (`MH3_SWAP_START_SELECT=1` and
+`MH3_CHORD_WINDOW=1` on Linux):
+
+- **START/SELECT: PSP** swaps them, as in the PSP Monster Hunters: START
+  opens the pause menu, SELECT kicks.
+- **Button chords: Lenient** reads two of ○, ×, △ and □ pressed within
+  1/30 s as one chord (the △ + ○ moves), the window the Wii's 30 fps gave.
+  The first of them waits up to 1/30 s for the second; at higher frame
+  rates the strict setting needs both in the same frame.
 
 "Per control style": the game's Classic Style 1/2 options decide the field
 actions. Every Classic control stays where it is on the original controller,

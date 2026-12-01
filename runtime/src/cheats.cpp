@@ -15,6 +15,7 @@
 #include <cctype>
 #include <charconv>
 #include <climits>
+#include <cstdio>
 #include <iterator>
 #include <string>
 #include <vector>
@@ -554,29 +555,12 @@ uint16_t Pressed() {
     return Memory::Read16(kPsw + kClassicPressed);
 }
 
-namespace {
-// Issue #21: keep the last few steps' presses, latched once per cheat step.
-uint16_t g_pressedHistory[4] = {0, 0, 0, 0};
-unsigned g_pressedSlot = 0;
-
-void LatchPress() {
-    g_pressedHistory[g_pressedSlot] = Memory::Read16(kPsw + kClassicPressed);
-    g_pressedSlot = (g_pressedSlot + 1) & 3;
-}
-} // namespace
-
-uint16_t PressedRecent() {
-    return g_pressedHistory[0] | g_pressedHistory[1] | g_pressedHistory[2] | g_pressedHistory[3];
-}
-
 void ConsumePresses() {
     for (const uint32_t offset : kPressedWords)
         Memory::Write16(kPsw + offset, 0);
 }
 
 void Step(CpuContext*) {
-    LatchPress();
-
     static const bool any = [] {
         for (size_t i = 0; i < size_t(Id::Count); ++i)
             if (g_on[i] && Id(i) != Id::NoDamage && Id(i) != Id::NoStaminaDrain && Id(i) != Id::AllItems && Id(i) != Id::AllEquipment)
@@ -588,8 +572,10 @@ void Step(CpuContext*) {
         return;
 
     for (const Id id : kToggles)
-        if (On(id) && Combo(uint16_t(Value(id))))
+        if (On(id) && Combo(uint16_t(Value(id)))) {
             g_toggled[size_t(id)] = !g_toggled[size_t(id)];
+            std::fprintf(stderr, "MH3 cheat: %s switched %s\n", kList[size_t(id)].name, g_toggled[size_t(id)] ? "on" : "off");
+        }
 
     StepSaveData();
     StepEquipment();

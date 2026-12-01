@@ -1293,7 +1293,7 @@ const char* OnOff(bool on) {
 // The main menu's rows. The web build connects nowhere: it leaves out the
 // City and the online settings (the online quests, played offline, stay).
 // Its WebGPU renderer supersamples instead of multisampling.
-enum class Item { Start, Village, City, Adhoc, Quests, Create, Cheats, Widescreen, Upscaling, FrameLimit, Msaa, Ssaa, Keyboard, Language, Template, Online };
+enum class Item { Start, Village, City, Adhoc, Quests, Create, Cheats, Widescreen, Upscaling, FrameLimit, Msaa, Ssaa, Keyboard, Buttons, Chords, Language, Template, Online };
 
 constexpr Item MainItems[]{Item::Start,
                            Item::Village,
@@ -1315,6 +1315,8 @@ constexpr Item MainItems[]{Item::Start,
 #ifdef __vita__
                            Item::Keyboard,
 #endif
+                           Item::Buttons,
+                           Item::Chords,
                            Item::Language,
                            Item::Template,
 #ifndef __EMSCRIPTEN__
@@ -1445,6 +1447,10 @@ void LoadSettings(const std::filesystem::path& base) {
             SetSkipTlsSetting(on);
         else if (key == "system_keyboard")
             SystemKeyboard::SetSetting(on);
+        else if (key == "swap_start_select")
+            SetSwapStartSelectSetting(on);
+        else if (key == "chord_window")
+            SetChordWindowSetting(on);
     }
 }
 
@@ -1469,7 +1475,8 @@ Status SaveSettings(const std::filesystem::path& base) {
 #else
              << "\nmsaa=" << (MsaaSetting() == 1 ? "off" : MsaaSetting() == 2 ? "2x" : "4x")
 #endif
-             << "\nsystem_keyboard=" << onOff(SystemKeyboard::Setting()) << "\nlanguage=" << language << "\nonline_server=" << OnlineServerSetting() << "\nonline_skip_tls=" << onOff(SkipTlsSetting()) << "\n";
+             << "\nsystem_keyboard=" << onOff(SystemKeyboard::Setting()) << "\nswap_start_select=" << onOff(SwapStartSelectSetting())
+             << "\nchord_window=" << onOff(ChordWindowSetting()) << "\nlanguage=" << language << "\nonline_server=" << OnlineServerSetting() << "\nonline_skip_tls=" << onOff(SkipTlsSetting()) << "\n";
         file.close();
 
         if (!file)
@@ -1854,6 +1861,15 @@ Status Menu(std::unique_ptr<Font>& font, bool& started) {
                 case Item::Keyboard:
                     return {std::string("Keyboard: ") + (systemKeyboard ? "Vita" : "Game"),
                             systemKeyboard ? "Text entry uses the Vita's keyboard, with touch and its own languages. The game keeps running behind it." : "Text entry uses the game's own keyboard."};
+                case Item::Buttons:
+                    return {std::string("START/SELECT: ") + (SwapStartSelectSetting() ? "PSP" : "Wii"),
+                            SwapStartSelectSetting() ? "START opens the pause menu and SELECT kicks, as in the PSP Monster Hunters."
+                                                     : "SELECT opens the pause menu and START kicks, as the Wii's - and + buttons."};
+                case Item::Chords:
+                    return {std::string("Button chords: ") + (ChordWindowSetting() ? "Lenient" : "Strict"),
+                            ChordWindowSetting() ? "Two of X, O, Square and Triangle pressed within 1/30 s count as one chord (Triangle + Circle moves), as at the "
+                                                   "Wii's 30 fps. A first one of them waits up to 1/30 s for the second."
+                                                 : "Chords need both buttons in the same frame; at higher frame rates that window is shorter than on the Wii."};
                 case Item::Language:
                     return {std::string("Language: ") + languages[language].name,
                             std::string(language < GameLanguages().size() ? "The game's text, menus and keyboard." : "An imported language: its text, with the English keyboard.") +
@@ -2390,6 +2406,12 @@ Status Menu(std::unique_ptr<Font>& font, bool& started) {
                     upscaling = !upscaling;
                     SetUpscalingSetting(upscaling);
                     Log("upscaling %s", upscaling ? "on" : "off");
+                } else if (item == Item::Buttons) {
+                    SetSwapStartSelectSetting(!SwapStartSelectSetting());
+                    Log("START/SELECT %s", SwapStartSelectSetting() ? "PSP" : "Wii");
+                } else if (item == Item::Chords) {
+                    SetChordWindowSetting(!ChordWindowSetting());
+                    Log("button chords %s", ChordWindowSetting() ? "lenient" : "strict");
                 } else if (item == Item::Keyboard) {
                     systemKeyboard = !systemKeyboard;
                     SystemKeyboard::SetSetting(systemKeyboard);
@@ -2416,7 +2438,7 @@ Status Menu(std::unique_ptr<Font>& font, bool& started) {
                 else if (item == Item::Adhoc)
                     enter(Page::Adhoc);
 
-                if (item == Item::Widescreen || item == Item::Upscaling || item == Item::Keyboard)
+                if (item == Item::Widescreen || item == Item::Upscaling || item == Item::Keyboard || item == Item::Buttons || item == Item::Chords)
                     return SaveSettings(base);
 
                 break;

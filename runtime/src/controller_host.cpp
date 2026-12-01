@@ -4,6 +4,7 @@
 #include "../native/mh3_classic_map.h"
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -231,6 +232,49 @@ void HoldInputPlayback(bool hold) {
     playbackHeld = hold;
 }
 
+namespace {
+// Off unless the launcher or the environment turns them on.
+bool EnvironmentOn(const char* name) {
+    const char* value = std::getenv(name);
+    return value && *value && std::strcmp(value, "0") != 0;
+}
+
+std::atomic<bool> swapStartSelect{EnvironmentOn("MH3_SWAP_START_SELECT")}, chordWindow{EnvironmentOn("MH3_CHORD_WINDOW")};
+
+// The live controls as the options change them.
+ClassicControllerSample WithControlOptions(ClassicControllerSample sample) {
+    if (swapStartSelect.load(std::memory_order_relaxed))
+        sample.buttons = mh3_classic_swap_start_select(sample.buttons);
+
+    static mh3_chord_window window{};
+
+    if (chordWindow.load(std::memory_order_relaxed)) {
+        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        sample.buttons = mh3_chord_window_apply(&window, sample.buttons, seconds);
+    } else {
+        window = {};
+    }
+
+    return sample;
+}
+} // namespace
+
+bool SwapStartSelectSetting() {
+    return swapStartSelect.load(std::memory_order_relaxed);
+}
+
+void SetSwapStartSelectSetting(bool on) {
+    swapStartSelect.store(on, std::memory_order_relaxed);
+}
+
+bool ChordWindowSetting() {
+    return chordWindow.load(std::memory_order_relaxed);
+}
+
+void SetChordWindowSetting(bool on) {
+    chordWindow.store(on, std::memory_order_relaxed);
+}
+
 ClassicControllerSample ReadHostController() {
     ClassicControllerSample sample;
 
@@ -245,7 +289,7 @@ ClassicControllerSample ReadHostController() {
         sample.pointY = live.pointY;
         RecordInput(sample);
     } else {
-        sample = ReadLiveController();
+        sample = WithControlOptions(ReadLiveController());
         RecordInput(sample);
     }
 
@@ -527,18 +571,5 @@ ClassicControllerSample ReadLiveController() {
         sample.pointing = PointOnPicture(x * density, y * density, sample.pointX, sample.pointY);
     }
 #endif
-
-    // Issue #31: MH3_SWAP_START_SELECT=1 swaps Start/Select, as on the PSP
-    // Monster Hunters (Start opens the menu, Select kicks).
-    static const bool swapStartSelect = [] {
-        const char* v = std::getenv("MH3_SWAP_START_SELECT");
-        return v && v[0] == '1';
-    }();
-
-    if (swapStartSelect) {
-        const uint16_t plus = sample.buttons & MH3_CL_PLUS, minus = sample.buttons & MH3_CL_MINUS;
-        sample.buttons = (sample.buttons & ~(MH3_CL_PLUS | MH3_CL_MINUS)) | (plus ? MH3_CL_MINUS : 0) | (minus ? MH3_CL_PLUS : 0);
-    }
-
     return sample;
 }

@@ -74,6 +74,27 @@ typedef struct {
     uint8_t direction[2]; /* +0x20: 8-way bits (1 up, 2 down, 4 left, 8 right); 0 below length 37 */
 } mh3_classic_sticks;
 
+/* START (+) and SELECT (-) exchanged: the PSP Monster Hunters' layout, Start
+ * for the pause menu. */
+uint16_t mh3_classic_swap_start_select(uint16_t buttons);
+
+/* The chord window: the game, at 30 steps a second on the Wii, read two face
+ * buttons (A, B, X, Y) pressed within the same 1/30 s as one chord (the
+ * Triangle + Circle moves). At more steps a second that window shrinks. A
+ * first face button is held back for at most MH3_CHORD_WINDOW seconds and
+ * shown with the next one that arrives in time, or alone once the window
+ * passes or it is let go. Other buttons pass at once. */
+#define MH3_CHORD_WINDOW (1.0 / 30.0)
+
+typedef struct {
+    uint16_t pending; /* face buttons pressed and held back */
+    uint16_t shown;   /* face buttons the last result held */
+    double since;     /* when the first of them was pressed */
+} mh3_chord_window;
+
+/* buttons: the report now; seconds: a clock in seconds. The report to show. */
+uint16_t mh3_chord_window_apply(mh3_chord_window *window, uint16_t buttons, double seconds);
+
 /* clamped: left x, left y, right x, right y as WPADClampStick left them. */
 void mh3_classic_read_sticks(const int16_t clamped[4], mh3_classic_sticks *out);
 
