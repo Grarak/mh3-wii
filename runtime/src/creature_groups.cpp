@@ -37,6 +37,7 @@
 // CreatureEnemyRelated,CreatureGroupCount,CreatureGroupAway,
 // CreatureGroupsMatch checks each call against the original.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "memory.h"
 #include "port_check.h"
@@ -49,13 +50,10 @@ constexpr uint32_t kGroups = 0x806C1520; // 10 of 0x3C bytes
 constexpr uint32_t kGroupBytes = 0x3C;
 constexpr unsigned kGroupCount = 10;
 constexpr uint32_t kClassTables = 0x805E9928; // u32 per class: its table
-constexpr uint32_t kEntries = 0x806A7960;     // 128 of 0x44 bytes
 constexpr uint32_t kEntryBytes = 0x44;
 constexpr unsigned kEntryCount = 128;
-constexpr uint32_t kMoveWorks = 0x8065AB04; // the move work table: u16 counts at +0, works at +0x10 by kind
 constexpr uint32_t kEnemyKind = 3;          // the enemies' move work kind
 constexpr uint32_t kEnemyBytes = 0xB18;
-constexpr uint32_t kArea = 0x806BB806;
 
 enum : uint32_t { // group
     kGroupClass = 0x00,
@@ -201,17 +199,17 @@ bool EnemyRelated(uint32_t group, uint32_t enemy) {
 // get_move_work_adrs and get_move_work_max (0x800CFAF4, 0x800CFB34) of the
 // enemies.
 uint32_t Enemies() {
-    const uint32_t table = Memory::Read32(kMoveWorks);
+    const uint32_t table = Globals::System().moveWorks;
     return table ? Memory::Read32(table + 0x10 + 4 * kEnemyKind) : 0;
 }
 
 int32_t EnemyCount() {
-    const uint32_t table = Memory::Read32(kMoveWorks);
+    const uint32_t table = Globals::System().moveWorks;
     return table ? Memory::Read16(table + 2 * kEnemyKind) : 0;
 }
 
 uint32_t Entry(unsigned i) {
-    return kEntries + i * kEntryBytes;
+    return Globals::kSummons + i * kEntryBytes;
 }
 
 void Count(uint32_t group) {
@@ -240,7 +238,7 @@ bool Away(uint32_t group) {
             return false;
     }
 
-    const uint8_t area = Memory::Read8(kArea);
+    const uint8_t area = Globals::AreaNo();
 
     for (unsigned i = 0; i < kEntryCount; ++i) {
         const uint32_t entry = Entry(i);

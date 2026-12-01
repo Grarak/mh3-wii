@@ -37,6 +37,7 @@
 //              QuestMonsterDown (0x803A9728), or 0x803B8A30 in the field
 //              mode +0x113 1
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "port_check.h"
 #include "ppc_runtime.h"
@@ -55,7 +56,7 @@ using MemoryInline::FlatRead8;
 using MemoryInline::FlatWrite16;
 using MemoryInline::FlatWrite8;
 
-constexpr uint32_t kSummons = 0x806A7960, kSummonBytes = 0x44, kSummonCount = 128;
+constexpr uint32_t kSummonBytes = 0x44, kSummonCount = 128;
 constexpr uint32_t kEnemyBytes = 0xB18;
 constexpr uint32_t kRuleSets = 0x806A7958;  // the summon rules' sets, by index
 constexpr uint32_t kRules = 0x80796F50;     // r13 - 0x4390: +2 run flag, +3 s8 the set
@@ -93,7 +94,7 @@ void Summon(GuestCall& game, uint32_t work, uint32_t kind, uint32_t sub, uint32_
 // The first used summon pool entry of `kind` held (state 1), or 0.
 uint32_t HeldEntry(uint32_t kind) {
     for (uint32_t i = 0; i < kSummonCount; ++i) {
-        const uint32_t entry = kSummons + i * kSummonBytes;
+        const uint32_t entry = Globals::kSummons + i * kSummonBytes;
 
         if (FlatRead8(entry) && FlatRead8(entry + 8) == 1 && FlatRead8(entry + 2) == kind)
             return entry;
@@ -255,7 +256,7 @@ void QurupecoEvent(GuestCall& game, uint32_t work, uint32_t type, uint32_t rawId
             break;
 
         for (uint32_t i = 0; i < kSummonCount; ++i) {
-            const uint32_t entry = kSummons + i * kSummonBytes;
+            const uint32_t entry = Globals::kSummons + i * kSummonBytes;
 
             if (FlatRead8(entry) && FlatRead8(entry + 8) == 1 && game.Call<0x8015D734>({FlatRead8(entry + 2)}) != 0)
                 Summon(game, work, FlatRead8(entry + 2), 0, 0xFF, 1, 1, 0, FlatRead8(work + kArea));
@@ -313,7 +314,7 @@ void SummonRules(GuestCall& game, uint32_t set) {
         }
 
         for (uint32_t i = 0; i < kSummonCount && !called; ++i) {
-            const uint32_t entry = kSummons + i * kSummonBytes;
+            const uint32_t entry = Globals::kSummons + i * kSummonBytes;
 
             if (FlatRead8(entry) && FlatRead8(entry + 2) == kind) {
                 CallForRule(game, rule, FlatRead16(entry + 22), FlatRead8(entry + 9));

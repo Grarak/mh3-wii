@@ -16,12 +16,12 @@
 // and the steps left count ticks, so fades take the same time at any step
 // length. At the stock 1/30 s step this is the original.
 #include "game_step.h"
+#include "guest_globals.h"
 #include "memory.h"
 #include "port_check.h"
 
 namespace {
 
-constexpr uint32_t kResetting = 0x8065AA65; // u8: soft reset in progress (reset_fade.cpp)
 constexpr uint32_t kFades = 0x8066D108;
 constexpr uint32_t kFadeCount = 4;
 enum : uint32_t {
@@ -40,7 +40,7 @@ enum : int32_t {
 };
 
 void TickFadesPort(CpuContext*) {
-    if (Memory::Read8(kResetting))
+    if (Globals::System().resetting)
         return;
 
     const int32_t ticks = int32_t(GameStep::Ticks());

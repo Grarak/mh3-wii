@@ -13,6 +13,7 @@
 // its seeds (save_data.cpp). All three are precise natives: translated
 // callers call them directly.
 #include "ran_suu.h"
+#include "guest_globals.h"
 #include "port_check.h"
 #include "abi_bridge.h"
 #include "memory.h"
@@ -20,8 +21,6 @@
 #include <cstdint>
 
 namespace {
-
-constexpr uint32_t kSeeds = 0x8065AA78; // system_w+0x18: u16 per stream
 
 [[maybe_unused]] void RanSuuPort(CpuContext* cpu) {
     cpu->gpr[3] = RanSuu(cpu->gpr[3]);
@@ -34,7 +33,7 @@ constexpr uint32_t kSeeds = 0x8065AA78; // system_w+0x18: u16 per stream
 // 0x800CEF00: every stream to the low byte of `value`.
 void SeedAll(uint32_t value) {
     for (uint32_t stream = 0; stream < 4; ++stream)
-        Memory::Write16(kSeeds + 2 * stream, uint16_t(value & 0xFF));
+        Globals::System().seeds[stream] = uint16_t(value & 0xFF);
 }
 
 [[maybe_unused]] void SeedAllPort(CpuContext* cpu) {
@@ -49,7 +48,7 @@ uint32_t RanSuuNext(uint32_t seed) {
 }
 
 uint32_t RanSuu(uint32_t stream) {
-    const uint32_t address = kSeeds + 2 * stream;
+    const uint32_t address = (Globals::kSystem + 0x18) + 2 * stream;
     const uint32_t next = RanSuuNext(Memory::Read16(address));
 
     Memory::Write16(address, uint16_t(next));

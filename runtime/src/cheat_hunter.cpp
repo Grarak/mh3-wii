@@ -9,6 +9,7 @@
 // (the first hunter's work +0x340, 0x0101 with two hunters) and uses other
 // values with two hunters; here they use the one-hunter values.
 #include "cheats.h"
+#include "guest_globals.h"
 
 #include "abi_bridge.h"
 #include "game_step.h"
@@ -67,10 +68,8 @@ constexpr uint32_t MapKind = 0x802B06CC;    // (map)
 constexpr uint32_t InCampArea = 0x802B06EC; // (position): 1 in the camp's area of maps of kind 9
 
 // The guest's sda2 constants (r2 + offset).
-constexpr uint32_t kR2 = 0x8079FF60;
-
 float Constant(int32_t offset) {
-    return Memory::ReadFloat32(kR2 + offset);
+    return Memory::ReadFloat32(Globals::kR2 + offset);
 }
 
 // PPC fctiwz: toward zero, saturating.
@@ -982,7 +981,7 @@ extern "C" void MH3_CheatFallCamera(CpuContext* ctx) {
 
     // The constant (r2 - 13732) for this call only; its other users are
     // camera scripts this function does not call.
-    const uint32_t constant = kR2 - 13732;
+    const uint32_t constant = Globals::kR2 - 13732;
     const uint32_t saved = Memory::Read32(constant);
     Memory::WriteFloat32(constant, 300.0);
     func_802B7880(ctx);

@@ -18,6 +18,7 @@
 // item kind +0x1FC (-1 none, 0x11 a fish spot: u8 +0x21E is the result), its
 // update +0x1BC.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "memory.h"
 #include "port_check.h"
@@ -27,9 +28,6 @@
 
 namespace {
 
-constexpr uint32_t kManager = 0x80797118u;   // r13 - 16840
-constexpr uint32_t kMyPlayer = 0x8065AA87u;  // u8, what MyPlayerIndex (0x800CF3E8) returns
-constexpr uint32_t kPlayerPos = 0x8065AA6Cu; // the local player's position word
 constexpr uint32_t kHeightScale = 0x8079EA9Cu; // r2 - 5316
 
 uint32_t Read32(uint32_t a) {
@@ -51,14 +49,14 @@ float PlanarDistance(uint32_t pos, uint32_t spot) {
 }
 
 uint32_t Find(uint32_t player, uint32_t index, uint32_t pos, uint32_t kindOut, uint32_t posOut, uint32_t dirOut, uint32_t extraOut) {
-    const uint32_t manager = Read32(kManager);
+    const uint32_t manager = Globals::GatherSpots();
 
     if (!manager)
         return 0xFFFF;
 
-    if ((player & 0xFF) == uint32_t(int32_t(int8_t(MemoryInline::FlatRead8(kMyPlayer))))) {
+    if ((player & 0xFF) == uint32_t(int32_t(int8_t(Globals::System().myPlayer)))) {
         Write32(manager + 0x30, Read32(manager + 0x2C));
-        Write32(manager + 0x2C, Read32(kPlayerPos));
+        Write32(manager + 0x2C, Globals::System().stepCounter);
     }
 
     const float scale = ReadFloat(kHeightScale);
@@ -118,7 +116,7 @@ const RawDispatchRecord* entryMemo = nullptr;
 void Update(CpuContext* ctx) {
     GuestFrame frame(ctx, 0x20);
     GuestCall game{ctx};
-    const uint32_t manager = Read32(kManager);
+    const uint32_t manager = Globals::GatherSpots();
 
     if (!manager)
         return;

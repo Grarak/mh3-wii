@@ -3,6 +3,7 @@
 // pointers are at 0x80796D30 and 0x80796D34; both are carved from the buffer
 // at *0x8065B3A0. C ports decompiled with Ghidra (Mh3Decompile).
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "memory.h"
 #include "port_check.h"
 
@@ -14,7 +15,7 @@
 void FillNativeGuestMemory(uint32_t destination, uint8_t value, uint32_t bytes);
 
 namespace {
-constexpr uint32_t kBuckets = 0x80796D30, kBuffer = 0x8065B3A0;
+constexpr uint32_t kBuckets = 0x80796D30;
 constexpr uint32_t kBucketBytes = 0x4880;
 
 // The first 32 halfwords of each array are list heads: 0xFFFF is empty.
@@ -34,7 +35,7 @@ void ClearDrawBuckets(CpuContext*) {
 
 // 0x80048834 InitDrawBuckets: point both arrays into the buffer, zeroed.
 void InitDrawBuckets(CpuContext*) {
-    const uint32_t buffer = Memory::Read32(kBuffer);
+    const uint32_t buffer = Globals::System().drawBuffer;
     Memory::Write32(kBuckets, buffer);
     Memory::Write32(kBuckets + 4, buffer + kBucketBytes);
     FillNativeGuestMemory(buffer, 0, kBucketBytes);

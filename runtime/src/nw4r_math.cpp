@@ -31,6 +31,7 @@
 // registers, so translated callers call them directly; MH3_PORT_CHECK=Name
 // compares the result (f1, r3) or the written memory.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "g3d_native.h"
 #include "memory.h"
 #include "nw4r_math.h"
@@ -42,7 +43,6 @@
 
 namespace {
 
-constexpr uint32_t kSinCosTable = 0x805744A0u;
 constexpr uint32_t kFIdxPeriod = 0x8079F960u; // 65536.0f (r2 - 1536)
 constexpr uint32_t kU16ToFIdx = 0x80798090u;  // 1/256 (r2 - 32464)
 constexpr uint32_t kSqrtZero = 0x8079809Cu;   // 0.0f (r2 - 32452)
@@ -72,7 +72,7 @@ TableIndex Index(float fidx) {
         a -= period;
 
     const uint32_t whole = a >= 65535.0f ? 65535u : a > 0.0f ? uint32_t(a) : 0u;
-    return {kSinCosTable + 16 * (whole & 0xFF), a - float(whole)};
+    return {Globals::kSinCosTable + 16 * (whole & 0xFF), a - float(whole)};
 }
 
 float SinFIdx(float fidx) {

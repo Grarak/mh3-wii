@@ -1,4 +1,5 @@
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "fatal.h"
 #include "controller_host.h"
 #include "village_boot.h"
@@ -101,25 +102,24 @@ RemotePointer Pointer(const ClassicControllerSample& sample) {
 // game's copy of KPAD at 0x8065D310 (pad_pointer.cpp), inverted: two dots
 // level, as far apart as a remote half way into the distances it accepts.
 bool SensorBarDots(float x, float y, int16_t dots[2][2]) {
-    constexpr uint32_t kp = 0x8065D310;
     const auto f = [](uint32_t a) {
         return Memory::ReadFloat32(a);
     };
 
-    const float rx = f(kp + 0xD4), ry = f(kp + 0xD8); // screen rotation
-    const float sx = f(kp + 0xDC), sy = f(kp + 0xE0); // sensor rotation
-    const float scale = f(kp + 0xEC);
-    const float distance = (f(kp + 0x1A4) + f(0x80793378)) * 0.5f; // between the nearest and farthest
+    const float rx = f(Globals::kKpad + 0xD4), ry = f(Globals::kKpad + 0xD8); // screen rotation
+    const float sx = f(Globals::kKpad + 0xDC), sy = f(Globals::kKpad + 0xE0); // sensor rotation
+    const float scale = f(Globals::kKpad + 0xEC);
+    const float distance = (f(Globals::kKpad + 0x1A4) + f(0x80793378)) * 0.5f; // between the nearest and farthest
 
     if (!(scale > 0.0f) || !(distance > 0.0f))
         return false; // before KpadInit
 
     const float bx = -ry * x - rx * y, by = rx * x - ry * y;
-    const float u = f(kp + 0xE4) - bx / scale, v = f(kp + 0xE8) - by / scale;
+    const float u = f(Globals::kKpad + 0xE4) - bx / scale, v = f(Globals::kKpad + 0xE8) - by / scale;
     const float mx = sx * u + sy * v, my = -sy * u + sx * v;
 
     // Camera units: x 0..1023, y 0..767; KPAD's -1..1 is 512 of them.
-    const int32_t apart = int32_t(std::lround(f(kp + 0x1A0) / distance * 512.0f));
+    const int32_t apart = int32_t(std::lround(f(Globals::kKpad + 0x1A0) / distance * 512.0f));
     const int32_t left = int32_t(std::lround((mx + 1023.0f / 1024.0f) * 512.0f - apart * 0.5f));
     const int32_t row = int32_t(std::lround((my + 767.0f / 1024.0f) * 512.0f));
     dots[0][0] = int16_t(left);

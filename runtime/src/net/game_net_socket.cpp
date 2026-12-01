@@ -8,6 +8,7 @@
 // looked up by SOGetAddrInfo on its own thread) and the session defaults.
 // The platform's sockets stay guest objects behind their virtuals.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "memory.h"
 
@@ -40,8 +41,6 @@ enum : uint32_t {
     SessionForward = 0x803D1D44,
 };
 
-constexpr uint32_t kPlatformPtr = 0x80797180;
-constexpr uint32_t kBusClock = 0x800000F8;
 constexpr uint32_t kCrFloatArgs = 1u << (31 - 6);
 
 // The platform object's hooks.
@@ -109,7 +108,7 @@ void Write(uint32_t address, uint32_t value) {
 }
 
 uint32_t Platform() {
-    return Read(kPlatformPtr);
+    return Globals::NetPlatform();
 }
 
 uint32_t Arg(CpuContext* cpu, int n) {
@@ -745,7 +744,7 @@ void ResolverWiiDestroy(CpuContext* cpu, uint32_t resolver, int16_t flags) {
     if (!Memory::Read8(resolver + rState))
         Memory::Write8(resolver + rState, kIdle);
 
-    const uint32_t ticksPerMs = (Read(kBusClock) / 4) / 1000;
+    const uint32_t ticksPerMs = (Globals::BusClock() / 4) / 1000;
 
     while (!ResolverCheck(cpu, resolver))
         game.Call<OSSleepTicks>({0, ticksPerMs * 17});
@@ -769,17 +768,6 @@ uint32_t RandomSessionId(CpuContext* cpu) {
 
     return id;
 }
-
-// The session defaults (0x80795DD0..0x80795DE8).
-enum : uint32_t {
-    kSessionFlag = 0x80795DD0,
-    kSessionA = 0x80795DD4,
-    kSessionB = 0x80795DD8,
-    kSessionC = 0x80795DDC,
-    kSessionD = 0x80795DE0,
-    kSessionRate = 0x80795DE4,
-    kSessionQuota = 0x80795DE8,
-};
 
 } // namespace
 
@@ -1051,7 +1039,7 @@ extern "C" void MH3_NetLockedFlag(CpuContext* cpu) {
 REGISTER_NATIVE_FUNCTION_AS(0x803CF6C8, MH3_NetLockedFlag, "NetLockedFlag");
 
 extern "C" void MH3_NetSessionSetFlag(CpuContext* cpu) {
-    Write(kSessionFlag, Arg(cpu, 3));
+    Globals::NetDefaults().directRoutes = Arg(cpu, 3);
 }
 REGISTER_NATIVE_FUNCTION_AS(0x803CF6D0, MH3_NetSessionSetFlag, "NetSessionSetFlag");
 
@@ -1075,25 +1063,25 @@ extern "C" void MH3_NetSessionBaseDestroy(CpuContext* cpu) {
 REGISTER_NATIVE_FUNCTION_AS(0x803CF6F8, MH3_NetSessionBaseDestroy, "NetSessionBaseDestroy");
 
 extern "C" void MH3_NetSessionSetDefaults(CpuContext* cpu) {
-    Write(kSessionA, Arg(cpu, 4));
-    Write(kSessionB, Arg(cpu, 5));
+    Globals::NetDefaults().lossDrop = Arg(cpu, 4);
+    Globals::NetDefaults().lossWarn = Arg(cpu, 5);
 }
 REGISTER_NATIVE_FUNCTION_AS(0x803CF73C, MH3_NetSessionSetDefaults, "NetSessionSetDefaults");
 
 extern "C" void MH3_NetSessionSetC(CpuContext* cpu) {
-    Memory::Write32(kSessionC, std::bit_cast<uint32_t>(float(cpu->fpr[1].d)));
+    Globals::NetDefaults().hostTimeout = std::bit_cast<uint32_t>(float(cpu->fpr[1].d));
 }
 REGISTER_NATIVE_FUNCTION_AS(0x803CF748, MH3_NetSessionSetC, "NetSessionSetC");
 
 extern "C" void MH3_NetSessionSetD(CpuContext* cpu) {
-    Memory::Write32(kSessionD, std::bit_cast<uint32_t>(float(cpu->fpr[1].d)));
+    Globals::NetDefaults().retries = std::bit_cast<uint32_t>(float(cpu->fpr[1].d));
 }
 REGISTER_NATIVE_FUNCTION_AS(0x803CF750, MH3_NetSessionSetD, "NetSessionSetD");
 
 extern "C" void MH3_NetSessionSetRate(CpuContext* cpu) {
     const int32_t total = int32_t(Arg(cpu, 4)), parts = int32_t(Arg(cpu, 5));
-    Write(kSessionQuota, uint32_t(total / parts));
-    Memory::Write32(kSessionRate, std::bit_cast<uint32_t>(1.0f / float(double(parts))));
+    Globals::NetDefaults().quota = uint32_t(total / parts);
+    Globals::NetDefaults().rate = std::bit_cast<uint32_t>(1.0f / float(double(parts)));
 }
 REGISTER_NATIVE_FUNCTION_AS(0x803CF758, MH3_NetSessionSetRate, "NetSessionSetRate");
 

@@ -8,6 +8,7 @@
 // of AXVPBs. The Wii Remote speaker sends are not computed (the native mixer
 // does not play them); MIXInit still resets their records.
 #include "sdk_mix.h"
+#include "guest_globals.h"
 #include "sound_voice.h"
 
 #include "abi_bridge.h"
@@ -30,9 +31,6 @@ constexpr uint32_t kVoiceCount = 0x80797768;
 constexpr uint32_t kSoundMode = 0x8079776C;   // 0 mono, 1 stereo, 2 surround, 3 DPL2
 constexpr uint32_t kRemotes = 0x80797770;     // per voice remote record (0x44)
 constexpr uint32_t kChannelStorage = 0x8074B078, kRemoteStorage = 0x8074DA78;
-
-// AX state read by MIXInit (native_audio.h Guest::kAxInitialized/kVoiceCount).
-constexpr uint32_t kAxInitialized = 0x80797388, kAxVoiceCount = 0x807974A4;
 
 // Tables in .data.
 constexpr uint32_t kVolumeTable = 0x8061B6C0;  // u16[0x388 + 0x3C]: dB x 10 -> volume
@@ -57,7 +55,6 @@ enum : uint32_t {
     kB = 0x30,
     kL1 = 0x34,  // DPL2 rear
     kR1 = 0x38,
-    kVolume = 0x3C,  // u16 current, u16 target (+2) pairs from here
     kChannelSize = 0x70,
 };
 
@@ -233,10 +230,10 @@ void RemoteReset(uint32_t index) {
 
 // MIXInit (0x804C2D60).
 void Init() {
-    if (FlatRead32(kAxInitialized) == 0 || FlatRead32(kInitialized) != 0)
+    if (Globals::AxInitialized() == 0 || FlatRead32(kInitialized) != 0)
         return;
 
-    const uint32_t count = FlatRead32(kAxVoiceCount);
+    const uint32_t count = Globals::AxVoiceCount();
     FlatWrite32(kVoiceCount, count);
     FlatWrite32(kChannels, kChannelStorage);
     FlatWrite32(kRemotes, kRemoteStorage);

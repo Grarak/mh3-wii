@@ -26,6 +26,7 @@
 // sample a step: the host bridge has no Wii Remote motion, so the history
 // holds the stationary remote either way.
 #include "game_step.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "port_check.h"
 
@@ -37,12 +38,8 @@
 namespace {
 
 enum : uint32_t {
-    kSystem = 0x8065AA60,        // system_w
-    kInputSource = 0x8D8,        // system_w: fn(system_w) -> 1 when input comes from elsewhere (no pads)
-    kMotorOn = 0x32,             // system_w: u8 WPADIsMotorEnabled
     kInfoWait = 0x7E0,           // system_w: s8[4], info countdown (120 when set)
     kInfoPending = 0x7E4,        // system_w: u8[4], 1 = ask WPADGetInfoAsync when the wait starts
-    kPsw = 0x8065B7D0,           // Psw: pad work, 0x350 bytes a channel
     kPswSize = 0x350,
     kGcPad = 0x8065C510,         // GameCube pad work, 0x350 bytes a channel
     kInfo = 0x8065D250,          // WPADInfo[4], 0x18 bytes each
@@ -196,12 +193,12 @@ static void PadReadWiiPort(CpuContext* ctx) {
     GuestFrame frame(ctx, 0x60);
     GuestCall game{ctx};
     const uint32_t channel = frame.Arg(3);
-    const uint32_t pad = kPsw + channel * kPswSize;
+    const uint32_t pad = Globals::kPsw + channel * kPswSize;
     const uint32_t classic = pad + kClassic, remote = pad + kRemote, nunchuk = pad + kNunchuk;
     W16(classic + kPrevious, R16(classic + kHeld));
     W16(classic + kDirsPrevious, R16(classic + kDirs));
 
-    if (game(Memory::Read32(kSystem + kInputSource), {kSystem}) == 1) {
+    if (game(Globals::System().inputSource, {Globals::kSystem}) == 1) {
         game.Call<PadCleared>({channel});
         return;
     }
@@ -263,7 +260,7 @@ static void PadReadWiiPort(CpuContext* ctx) {
     W16(nunchuk + kDirsPrevious, R16(nunchuk + kDirs));
 
     if (probe() == 0) {
-        const uint32_t info = kSystem + kInfoWait + channel, pending = kSystem + kInfoPending + channel;
+        const uint32_t info = Globals::kSystem + kInfoWait + channel, pending = Globals::kSystem + kInfoPending + channel;
 
         if (Memory::Read8(pending) == 1 && int8_t(Memory::Read8(info)) == 120) {
             game.Call<WPADGetInfoAsync>({channel, kInfo + channel * 0x18, InfoCallback});
@@ -353,7 +350,7 @@ static void PadGameKeysPort(CpuContext* ctx) {
     GuestFrame frame(ctx, 0x20);
     GuestCall game{ctx};
     const uint32_t channel = frame.Arg(3) & 0xFF;
-    const uint32_t pad = kPsw + channel * kPswSize;
+    const uint32_t pad = Globals::kPsw + channel * kPswSize;
     const uint32_t keys = pad + kKeys;
     W16(keys + kPrevious, R16(keys + kHeld));
     W16(keys + kDirsPrevious, R16(keys + kDirs));
@@ -490,9 +487,6 @@ static void PadGameKeysPort(CpuContext* ctx) {
 namespace {
 
 enum : uint32_t {
-    kRingRead = 0x80796CD0,       // u16: the first Wii Remote sample of this step
-    kRingLatest = 0x80796CD2,     // u16
-    kPointerUsed = 0x80796CF5,    // u8: PadPointerStart this step
     kKpadReady = 0x80796CB0,      // u8: initKPAD done
     kWpadHeap = 0x80796CFC,       // the WPAD heap
     kWpadAllocator = 0x8066B8E8,  // MEMAllocator
@@ -527,7 +521,7 @@ enum : uint32_t {
 };
 
 uint32_t InputFromElsewhere(GuestCall& game) {
-    return game(Memory::Read32(kSystem + kInputSource), {kSystem});
+    return game(Globals::System().inputSource, {Globals::kSystem});
 }
 
 } // namespace
@@ -535,9 +529,9 @@ uint32_t InputFromElsewhere(GuestCall& game) {
 static void PollControllersPort(CpuContext* ctx) {
     GuestFrame frame(ctx, 0x20);
     GuestCall game{ctx};
-    Memory::Write16(kRingRead, Memory::Read16(kRingLatest));
-    Memory::Write16(kRingLatest, uint16_t(game.Call<WPADGetLatestIndexInBuf>({0})));
-    Memory::Write8(kSystem + kMotorOn, game.Call<WPADIsMotorEnabled>() != 0);
+    Globals::Pointer().ringRead = Globals::Pointer().ringLatest;
+    Globals::Pointer().ringLatest = uint16_t(game.Call<WPADGetLatestIndexInBuf>({0}));
+    Globals::System().motorOn = game.Call<WPADIsMotorEnabled>() != 0;
 
     if (InputFromElsewhere(game) == 0)
         game.Call<PADRead>();
@@ -545,15 +539,15 @@ static void PollControllersPort(CpuContext* ctx) {
     for (uint32_t channel = 0; channel < 4; ++channel) {
         game.Call<0x80042088>({channel});
         game.Call<0x800429A4>({channel});
-        std::memcpy(Memory::GetPointer(kPsw + channel * kPswSize, 0x2E), Memory::GetPointer(kGcPad + channel * kPswSize, 0x2E), 0x2E);
+        std::memcpy(Memory::GetPointer(Globals::kPsw + channel * kPswSize, 0x2E), Memory::GetPointer(kGcPad + channel * kPswSize, 0x2E), 0x2E);
     }
 
     // The IR camera goes off after a while without the pointer.
     if (InputFromElsewhere(game) == 1) {
-        Memory::Write8(kPointerUsed, 1);
+        Globals::Pointer().used = 1;
     } else {
         game.Call<PadPointerTimeout>({0});
-        Memory::Write8(kPointerUsed, 0);
+        Globals::Pointer().used = 0;
     }
 }
 
@@ -591,7 +585,7 @@ static void PadInitPort(CpuContext* ctx) {
         W16(kGcMap + i * 2, R16(kMapSources + i * 2));
 
     for (uint32_t channel = 0; channel < 4; ++channel) {
-        const uint32_t pad = kPsw + channel * kPswSize;
+        const uint32_t pad = Globals::kPsw + channel * kPswSize;
         std::memset(Memory::GetPointer(pad, kPswSize), 0, kPswSize);
         std::memset(Memory::GetPointer(kGcPad + channel * kPswSize, kPswSize), 0, kPswSize);
         std::memset(Memory::GetPointer(kInfo + channel * 0x18, 0x18), 0, 0x18);
@@ -615,7 +609,7 @@ static void PadConnectCallbackPort(CpuContext* ctx) {
     GuestCall game{ctx};
     const uint32_t channel = frame.Arg(3);
     const int32_t result = int32_t(frame.Arg(4));
-    const uint32_t pad = kPsw + channel * kPswSize;
+    const uint32_t pad = Globals::kPsw + channel * kPswSize;
 
     if (result == 0) {
         const bool elsewhere = InputFromElsewhere(game) == 1;
@@ -652,7 +646,7 @@ static void PadConnectCallbackPort(CpuContext* ctx) {
             game.Call<WPADControlSpeaker>({channel, 0, 0});
         }
 
-        Memory::Write8(kSystem + kInfoWait + channel, 120);
+        Globals::System().infoWait[channel] = 120;
     } else if (result == -1) {
         Memory::Write32(pad + kProbe, uint32_t(result));
         game.Call<PadCleared>({channel});

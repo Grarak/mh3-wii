@@ -1,4 +1,5 @@
 #include "game_step.h"
+#include "guest_globals.h"
 #include "memory.h"
 
 #ifdef MH3_DEVELOPMENT
@@ -11,9 +12,6 @@
 
 namespace GameStep {
 namespace {
-
-constexpr uint32_t kAnimationBaseRate = 0x80793628; // f32 nw4r::g3d::FrameCtrl::smBaseUpdateRate
-constexpr uint32_t kFrameRate = 0x8065B4D0;         // f32 steps per second (60 / vcnt at boot)
 
 double scale = 1.0;
 double clock = 0.0; // fraction of a tick carried to the next step
@@ -34,7 +32,6 @@ void TraceRand(double ranTicks) {
     if (!on)
         return;
 
-    constexpr uint32_t kSeeds = 0x8065AA78;
     static uint16_t last[4];
     static bool primed;
     static uint64_t advances[4], jumps[4], steps;
@@ -42,7 +39,7 @@ void TraceRand(double ranTicks) {
     uint16_t now[4];
 
     for (uint32_t i = 0; i < 4; ++i)
-        now[i] = Memory::Read16(kSeeds + 2 * i);
+        now[i] = Globals::System().seeds[i];
 
     if (primed) {
         for (uint32_t i = 0; i < 4; ++i) {
@@ -101,8 +98,8 @@ void Begin(double s) {
     TraceRand(scale);
 #endif
     scale = s;
-    Memory::WriteFloat32(kAnimationBaseRate, float(s));
-    Memory::WriteFloat32(kFrameRate, float(variable ? 30.0 : 30.0 / s));
+    Globals::AnimationBaseRate() = float(s);
+    Globals::System().frameRate = float(variable ? 30.0 : 30.0 / s);
     elapsed += s;
     clock += s;
     const double whole = std::floor(clock);

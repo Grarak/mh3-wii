@@ -7,6 +7,7 @@
 // unreliable), its own ids, and watches each link's load to tune its send
 // rate or give up on it.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "memory.h"
 
@@ -29,7 +30,6 @@ enum : uint32_t {
     Rand = 0x8045E620,
 };
 
-constexpr uint32_t kPlatformPtr = 0x80797180;
 constexpr uint32_t kCrFloatArgs = 1u << (31 - 6);
 
 // The session: vtable, callback, its parameter, a flag, the send scratch,
@@ -232,13 +232,13 @@ constexpr uint32_t kSendIntervalFloor = 0x80795DEC; // f32: the shortest send in
 
 void Log(CpuContext* cpu, uint32_t slot, std::initializer_list<uint32_t> values) {
     cpu->cr &= ~kCrFloatArgs;
-    GuestCall{cpu}.Virtual(Read(kPlatformPtr), slot, values);
+    GuestCall{cpu}.Virtual(Globals::NetPlatform(), slot, values);
 }
 
 // A log hook with a float in f1 (variadic, floats flagged).
 void LogFloat(CpuContext* cpu, uint32_t slot, double value, std::initializer_list<uint32_t> values) {
     cpu->cr |= kCrFloatArgs;
-    GuestCall{cpu}.Virtual(Read(kPlatformPtr), slot, values, {value});
+    GuestCall{cpu}.Virtual(Globals::NetPlatform(), slot, values, {value});
 }
 
 void LogInfoFloat(CpuContext* cpu, double value, std::initializer_list<uint32_t> values) {
@@ -718,15 +718,6 @@ enum : uint32_t {
     kNow = 0x60,
 };
 
-// Session defaults (r13 data).
-constexpr uint32_t kDirectRoutes = 0x80795DD0; // nonzero: direct data may go through a relay
-constexpr uint32_t kDefaultLossDrop = 0x80795DD4;
-constexpr uint32_t kDefaultLossWarn = 0x80795DD8;
-constexpr uint32_t kDefaultHostTimeout = 0x80795DDC;
-constexpr uint32_t kDefaultRetries = 0x80795DE0;
-constexpr uint32_t kDefaultRate = 0x80795DE4;
-constexpr uint32_t kDefaultQuota = 0x80795DE8;
-
 constexpr float kWait = 10.0f;
 constexpr float kAskShare = 0.7f;
 constexpr float kRecheck = 35.0f;
@@ -752,7 +743,7 @@ enum : uint32_t {
 };
 
 uint32_t Platform() {
-    return Read(kPlatformPtr);
+    return Globals::NetPlatform();
 }
 
 double Now(CpuContext* cpu) {
@@ -930,12 +921,12 @@ void Init(CpuContext* cpu, uint32_t session, uint8_t flag, uint32_t callback, ui
     SetF(session + sNow, float(Now(cpu)));
     SetF(session + sHostSeen, 0.0f);
     SetF(session + sRelaySeen, 0.0f);
-    Write(session + sLossDrop, Read(kDefaultLossDrop));
-    Write(session + sLossWarn, Read(kDefaultLossWarn));
-    Write(session + sHostTimeout, Read(kDefaultHostTimeout));
-    Write(session + sRetryLimit, Read(kDefaultRetries));
-    Write(session + sRate, Read(kDefaultRate));
-    Write(session + sQuota, Read(kDefaultQuota));
+    Write(session + sLossDrop, Globals::NetDefaults().lossDrop);
+    Write(session + sLossWarn, Globals::NetDefaults().lossWarn);
+    Write(session + sHostTimeout, Globals::NetDefaults().hostTimeout);
+    Write(session + sRetryLimit, Globals::NetDefaults().retries);
+    Write(session + sRate, Globals::NetDefaults().rate);
+    Write(session + sQuota, Globals::NetDefaults().quota);
     Memory::Write8(session + sClosing, 0);
     game.Virtual(session + sIdObject, 0x28, {address});
     Write(session + sId, game.Call<RandomSessionId>({session}));
@@ -2060,7 +2051,7 @@ void PutDirect(CpuContext* cpu, uint32_t session, uint32_t data, int32_t length,
     if (!game.Virtual(session, vJoined, {uint32_t(int32_t(index))}) || slot < 0 || slot >= 1 || length + 2 > 0x400)
         return;
 
-    if (!Read(kDirectRoutes) && index != int8_t(Route(session, index)))
+    if (!Globals::NetDefaults().directRoutes && index != int8_t(Route(session, index)))
         return;
 
     const uint32_t peer = Peer(session, index);
@@ -2480,15 +2471,15 @@ REGISTER_NATIVE_FUNCTION_AS(0x803D1D44, MH3_NetSessionEvent, "NetSessionEvent");
 extern "C" void MH3_NetSessionUseLoss(CpuContext* cpu) {
     const uint32_t session = Arg(cpu, 3);
     GuestCall{cpu}.Call<SessionSetLoss>({session, Arg(cpu, 4), Arg(cpu, 5)});
-    Write(session + sLossDrop, Read(kDefaultLossDrop));
-    Write(session + sLossWarn, Read(kDefaultLossWarn));
+    Write(session + sLossDrop, Globals::NetDefaults().lossDrop);
+    Write(session + sLossWarn, Globals::NetDefaults().lossWarn);
 }
 REGISTER_NATIVE_FUNCTION_AS(0x803D2378, MH3_NetSessionUseLoss, "NetSessionUseLoss");
 
 extern "C" void MH3_NetSessionUseHostTimeout(CpuContext* cpu) {
     const uint32_t session = Arg(cpu, 3);
     GuestCall{cpu}.Call<SessionSetHostTimeout>({session}, {cpu->fpr[1].d});
-    Write(session + sHostTimeout, Read(kDefaultHostTimeout));
+    Write(session + sHostTimeout, Globals::NetDefaults().hostTimeout);
     SetF(session + sHostSeen, float(Now(cpu)));
 }
 REGISTER_NATIVE_FUNCTION_AS(0x803D23B8, MH3_NetSessionUseHostTimeout, "NetSessionUseHostTimeout");
@@ -2496,15 +2487,15 @@ REGISTER_NATIVE_FUNCTION_AS(0x803D23B8, MH3_NetSessionUseHostTimeout, "NetSessio
 extern "C" void MH3_NetSessionUseRetries(CpuContext* cpu) {
     const uint32_t session = Arg(cpu, 3);
     GuestCall{cpu}.Call<SessionSetRetries>({session}, {cpu->fpr[1].d});
-    Write(session + sRetryLimit, Read(kDefaultRetries));
+    Write(session + sRetryLimit, Globals::NetDefaults().retries);
 }
 REGISTER_NATIVE_FUNCTION_AS(0x803D240C, MH3_NetSessionUseRetries, "NetSessionUseRetries");
 
 extern "C" void MH3_NetSessionUseRate(CpuContext* cpu) {
     const uint32_t session = Arg(cpu, 3);
     GuestCall{cpu}.Call<SessionSetRate>({session, Arg(cpu, 4), Arg(cpu, 5)});
-    Write(session + sQuota, Read(kDefaultQuota));
-    Write(session + sRate, Read(kDefaultRate));
+    Write(session + sQuota, Globals::NetDefaults().quota);
+    Write(session + sRate, Globals::NetDefaults().rate);
 }
 REGISTER_NATIVE_FUNCTION_AS(0x803D2444, MH3_NetSessionUseRate, "NetSessionUseRate");
 

@@ -12,6 +12,7 @@
 // The packet layer (game_net_packet.cpp), the transports' virtuals and the
 // caller's callback stay guest calls.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "memory.h"
 
@@ -96,8 +97,6 @@ enum : uint32_t {
     PoolPutAll = 0x803FAB60,
     PoolAck = 0x803FAC24,
 };
-
-constexpr uint32_t kPlatformPtr = 0x80797180;
 
 // The defaults the setters change for every new connection (f32 seconds).
 constexpr uint32_t kDefaultKeepalive = 0x80795DC0;
@@ -313,7 +312,7 @@ void SetF(uint32_t address, float value) {
 }
 
 uint32_t Platform() {
-    return Read(kPlatformPtr);
+    return Globals::NetPlatform();
 }
 
 int32_t Id(uint32_t connection) {

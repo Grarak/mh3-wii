@@ -25,6 +25,7 @@
 //     so the blend takes as long as on the Wii.
 // At the stock 1/30 s step every one of these is the original.
 #include "camera_mouse.h"
+#include "guest_globals.h"
 #include "game_step.h"
 #include "guest_call.h"
 #include "port_check.h"
@@ -131,15 +132,11 @@ enum : uint32_t {
     kPlwYaw = 0x58,
 };
 
-constexpr uint32_t kRows = 0x805D03A8;       // distance rows, 28 bytes: +4 height, +8 back, +16 target height
-constexpr uint32_t kRowsSwimming = 0x805D0488;
 constexpr uint32_t kRowClimb = 0x805D0450;
 constexpr uint32_t kRowCarried = 0x805D0530;
-constexpr uint32_t kRowRidingMid = kRows + 140;
+constexpr uint32_t kRowRidingMid = Globals::kCameraRows + 140;
 
-constexpr uint32_t kZero = 0x8079C998;     // f32 0
 constexpr uint32_t kSitDrop = 0x8079C9A4;  // f32
-constexpr uint32_t kOne = 0x8079C9AC;      // f32 1
 constexpr uint32_t kNearest = 0x8079C9B0;  // f32: start of the nearest-row search
 constexpr uint32_t kBack = 0x8079C9B4;     // f32
 constexpr uint32_t kSitHeight = 0x8079C9B8;
@@ -151,8 +148,6 @@ constexpr uint32_t kEaseEye = 0x8079C9CC;
 constexpr uint32_t kJointUp = 0x8079C9D0;
 constexpr uint32_t kSwimFrame = 0x8079C9D4;
 constexpr uint32_t kEaseSwimEye = 0x8079C9D8;
-constexpr uint32_t kEaseSwimTarget = 0x8079C9DC;
-constexpr uint32_t kResetShape = 0x8079C9E0;
 
 float F(uint32_t address) {
     return Memory::ReadFloat32(address);
@@ -173,7 +168,7 @@ void W32(uint32_t a, uint32_t v) {
 // `x += (wanted - x) / d` over this step: d becomes MH3_EaseDivisor(d).
 void EaseHeight(uint32_t value, uint32_t wanted, float d) {
     const float divisor = float(MH3_EaseDivisor(d));
-    const float k = F(kOne) / divisor;
+    const float k = Globals::FloatOne() / divisor;
     const float gap = F(wanted) - F(value);
     const float step = k * gap;
     WF(value, F(value) + step);
@@ -259,11 +254,11 @@ static void FieldCameraUpdatePort(CpuContext* ctx) {
         if (game.Call<PlCarried>({plw}) == 1)
             W32(cam + kRow, kRowCarried);
         else if (Memory::Read8(plw + kPlwState) == 3)
-            W32(cam + kRow, kRowsSwimming + Memory::Read8(cam + kDistance) * 28);
+            W32(cam + kRow, Globals::kCameraRowsSwimming + Memory::Read8(cam + kDistance) * 28);
         else if (Memory::Read8(plw + kPlwState) == 1 && Memory::Read8(cam + kDistance) == 2)
             W32(cam + kRow, kRowRidingMid);
         else
-            W32(cam + kRow, CameraMouse::Row(kRows, CameraMouse::Level(Memory::Read8(cam + kDistance))));
+            W32(cam + kRow, CameraMouse::Row(Globals::kCameraRows, CameraMouse::Level(Memory::Read8(cam + kDistance))));
     }
 
     game.Call<CameraYawInput>({cam, cam, plw});
@@ -273,7 +268,7 @@ static void FieldCameraUpdatePort(CpuContext* ctx) {
     if (Memory::Read8(cam + kView) == 2 && Memory::Read8(cam + kFollowing) == 0) {
         Memory::Write8(cam + kReset, 1);
         Memory::Write16(cam + kResetLeft, 19);
-        WF(cam + kResetRate, F(kOne) / float(20));
+        WF(cam + kResetRate, Globals::FloatOne() / float(20));
         game.Call<VecSubtract>({frame[68], cam + kOrbit, player});
         game.Call<VecCopy>({frame[104], frame[68]});
         float best = F(kNearest);
@@ -281,7 +276,7 @@ static void FieldCameraUpdatePort(CpuContext* ctx) {
         uint32_t row = 0;
 
         for (uint32_t i = 1; i <= 4; ++i) {
-            const float diff = F(kRows + 4 + 28 * i) - height;
+            const float diff = F(Globals::kCameraRows + 4 + 28 * i) - height;
             const float d = diff * diff;
 
             if (best > d) {
@@ -296,7 +291,7 @@ static void FieldCameraUpdatePort(CpuContext* ctx) {
             W32(cam + kPitchTarget, pitch);
         } else if ((game.Call<OptionConfig>({Memory::Read8(plw + kPlwPlayer), 11}) & 0xFF) != 0) {
             Memory::Write8(cam + kDistance, uint8_t(row));
-            W32(cam + kRow, kRows + row * 28);
+            W32(cam + kRow, Globals::kCameraRows + row * 28);
         }
     }
 
@@ -370,7 +365,7 @@ static void FieldCameraUpdatePort(CpuContext* ctx) {
     }
 
     // The target behind the player, its height from the row.
-    const uint32_t zero = R32(kZero);
+    const uint32_t zero = R32(Globals::kFloatZero);
     W32(offset, zero);
     W32(offset + 4, zero);
     W32(offset + 8, zero);
@@ -382,7 +377,7 @@ static void FieldCameraUpdatePort(CpuContext* ctx) {
         const uint32_t row = R32(cam + kRow);
         WF(offset + 4, F(row + 4) - F(kSitDrop));
         W32(offset + 8, R32(row + 8));
-        game.Call<VecSet>({local}, {F(kZero), F(kZero), F(kBack)});
+        game.Call<VecSet>({local}, {Globals::FloatZero(), Globals::FloatZero(), F(kBack)});
         game.Call<RotY>({local, R32(plw + kPlwYaw)});
         game.Call<VecSubtract>({frame[56], player, local});
         game.Call<VecCopy>({local, frame[56]});
@@ -418,7 +413,7 @@ static void FieldCameraUpdatePort(CpuContext* ctx) {
 
     if (game.Call<CameraEvent>({plw, 1}) == 1) {
         game.Call<JointPosition>({plw, 1, player});
-        game.Call<VecSet>({local}, {F(kZero), F(kJointUp), F(kBack)});
+        game.Call<VecSet>({local}, {Globals::FloatZero(), F(kJointUp), F(kBack)});
         game.Call<RotY>({local, R32(plw + kPlwYaw)});
         game.Call<VecAdd>({frame[44], player, local});
         game.Call<VecCopy>({cam + kTargetWanted, frame[44]});
@@ -443,7 +438,7 @@ static void FieldCameraUpdatePort(CpuContext* ctx) {
         }
 
         if (act(1, 20) != 0) {
-            if (game.Call<FrameCheck>({plw, 0}, {F(kSwimFrame), F(kZero)}) != 0 && int8_t(Memory::Read8(cam + kPitchRamp)) == 0)
+            if (game.Call<FrameCheck>({plw, 0}, {F(kSwimFrame), Globals::FloatZero()}) != 0 && int8_t(Memory::Read8(cam + kPitchRamp)) == 0)
                 W32(cam + kPitchTarget, 0);
 
             Memory::Write16(cam + kSettle, 5);
@@ -454,9 +449,9 @@ static void FieldCameraUpdatePort(CpuContext* ctx) {
 
         if (settleDown(1)) {
             easeEye = F(kEaseSwimEye);
-            easeTarget = F(kEaseSwimTarget);
+            easeTarget = Globals::FloatFive();
         } else {
-            easeEye = F(kOne);
+            easeEye = Globals::FloatOne();
             easeTarget = easeEye;
         }
 
@@ -517,7 +512,7 @@ static void FieldCameraUpdatePort(CpuContext* ctx) {
 
     if (reset == 1 || reset == 2) {
         const int32_t left = int16_t(Memory::Read16(cam + kResetLeft));
-        game.Call<ResetCurve>({uint32_t(left)}, {F(cam + kResetRate), F(kResetShape)});
+        game.Call<ResetCurve>({uint32_t(left)}, {F(cam + kResetRate), Globals::FloatTwo()});
         float keep = game.F1();
         const double s = GameStep::Scale();
 

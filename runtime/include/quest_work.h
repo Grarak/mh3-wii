@@ -12,15 +12,13 @@
 #pragma once
 
 #include "memory.h"
+#include "guest_globals.h"
 
 #include <cstdint>
 
 namespace QuestWork {
 
-constexpr uint32_t kPointer = 0x80797100; // r13 - 0x41E0: the quest work while a quest runs
 constexpr uint32_t kWork = 0x806C7CD8;
-constexpr uint32_t kMoveWorks = 0x8065AB04; // the move works: +0x10 by kind
-constexpr uint32_t kNetState = 0x807972A8;  // r13 - 0x4038
 
 // Quest work fields.
 enum : uint32_t {
@@ -48,18 +46,18 @@ enum : uint32_t {
 };
 
 inline uint32_t Work() {
-    return Memory::Read32(kPointer);
+    return Globals::QuestWork();
 }
 
 // 0x800CFAF4 get_move_work_adrs(kind), inlined by the translator: 0 past 6.
 inline uint32_t MoveWork(uint32_t kind) {
-    const uint32_t table = Memory::Read32(kMoveWorks);
+    const uint32_t table = Globals::System().moveWorks;
     return table && (kind & 0xFF) <= 6 ? Memory::Read32(table + (kind & 0xFF) * 4 + 0x10) : 0;
 }
 
 // 0x800CFB34 get_move_work_max(kind), inlined by the translator: 0 past 6.
 inline uint32_t MoveWorkCount(uint32_t kind) {
-    const uint32_t table = Memory::Read32(kMoveWorks);
+    const uint32_t table = Globals::System().moveWorks;
     return table && (kind & 0xFF) <= 6 ? Memory::Read16(table + (kind & 0xFF) * 2) : 0;
 }
 
@@ -70,12 +68,12 @@ inline uint32_t Entry() {
 
 // 0x8045169C (inlined): an online session (the net state's +0x11 is 7).
 inline bool Online() {
-    return Memory::Read8(Memory::Read32(kNetState) + 0x11) == 7;
+    return Memory::Read8(Globals::NetState() + 0x11) == 7;
 }
 
 // 0x80451720 (inlined): this console hosts the session (+0x44 is 1).
 inline bool Host() {
-    return Memory::Read32(Memory::Read32(kNetState) + 0x44) == 1;
+    return Memory::Read32(Globals::NetState() + 0x44) == 1;
 }
 
 } // namespace QuestWork

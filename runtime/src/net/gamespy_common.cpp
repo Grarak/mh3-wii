@@ -17,6 +17,7 @@
 // memory ports, current_time); the socket calls and the availability check
 // would send twice.
 #include "gamespy.h"
+#include "guest_globals.h"
 
 #include "port_check.h"
 
@@ -702,7 +703,6 @@ void Msleep(CpuContext* cpu, uint32_t milliseconds) {
 // (the MH3SP patch: available.mh3sp.com) port 27900, resent once after 2 s.
 // The answer: FE FD 09, then a big-endian word whose bit 0 means
 // unavailable (2), bit 1 temporarily unavailable (3).
-constexpr uint32_t kAvailable = 0x80763998;
 
 enum : uint32_t {
     kGameName = 0x0,
@@ -727,45 +727,45 @@ constexpr uint32_t kAvailableResend = 2000;
 void StartAvailableCheck(CpuContext* cpu, uint32_t gameName) {
     GuestFrame frame(cpu, 0x60);
     const uint32_t hostName = frame[8];
-    std::strcpy(reinterpret_cast<char*>(Memory::GetPointer(kAvailable + kGameName)), reinterpret_cast<const char*>(Memory::GetPointer(gameName)));
-    Memory::Write32(kAvailable + kAvailableSocket, 0xFFFFFFFF);
-    const bool overridden = Memory::Read8(kAvailable + kOverrideHost) != 0;
+    std::strcpy(reinterpret_cast<char*>(Memory::GetPointer(Globals::kGameSpyAvailable + kGameName)), reinterpret_cast<const char*>(Memory::GetPointer(gameName)));
+    Memory::Write32(Globals::kGameSpyAvailable + kAvailableSocket, 0xFFFFFFFF);
+    const bool overridden = Memory::Read8(Globals::kGameSpyAvailable + kOverrideHost) != 0;
 
     if (!overridden) {
         cpu->cr &= ~kCrFloatArgs;
         Guest(cpu, Sprintf, {hostName, kAvailableHostFormat, gameName});
     }
 
-    Memory::Write8(kAvailable + kServerAddr + kAddrFamily, 2);
-    Memory::Write16(kAvailable + kServerAddr + kAddrPort, uint16_t(Short(kAvailablePort)));
-    const uint32_t host = overridden ? kAvailable + kOverrideHost : hostName;
-    Memory::Write32(kAvailable + kServerAddr + kAddrIp, InetAddr(cpu, host));
+    Memory::Write8(Globals::kGameSpyAvailable + kServerAddr + kAddrFamily, 2);
+    Memory::Write16(Globals::kGameSpyAvailable + kServerAddr + kAddrPort, uint16_t(Short(kAvailablePort)));
+    const uint32_t host = overridden ? Globals::kGameSpyAvailable + kOverrideHost : hostName;
+    Memory::Write32(Globals::kGameSpyAvailable + kServerAddr + kAddrIp, InetAddr(cpu, host));
     bool resolved = true;
 
-    if (Memory::Read32(kAvailable + kServerAddr + kAddrIp) == 0xFFFFFFFF) {
-        const uint32_t entry = GetHostByName(cpu, overridden ? kAvailable + kOverrideHost : hostName);
+    if (Memory::Read32(Globals::kGameSpyAvailable + kServerAddr + kAddrIp) == 0xFFFFFFFF) {
+        const uint32_t entry = GetHostByName(cpu, overridden ? Globals::kGameSpyAvailable + kOverrideHost : hostName);
 
         if (!entry)
             resolved = false;
         else
-            Memory::Write32(kAvailable + kServerAddr + kAddrIp, Memory::Read32(Memory::Read32(Memory::Read32(entry + kHostAddrList))));
+            Memory::Write32(Globals::kGameSpyAvailable + kServerAddr + kAddrIp, Memory::Read32(Memory::Read32(Memory::Read32(entry + kHostAddrList))));
     }
 
     if (!resolved)
         return;
 
-    Memory::Write32(kAvailable + kAvailableSocket, uint32_t(Socket(cpu, 2, 2, 17)));
+    Memory::Write32(Globals::kGameSpyAvailable + kAvailableSocket, uint32_t(Socket(cpu, 2, 2, 17)));
 
-    if (int32_t(Memory::Read32(kAvailable + kAvailableSocket)) == -1)
+    if (int32_t(Memory::Read32(Globals::kGameSpyAvailable + kAvailableSocket)) == -1)
         return;
 
-    Memory::Write8(kAvailable + kPacket, 9);
+    Memory::Write8(Globals::kGameSpyAvailable + kPacket, 9);
     const uint32_t length = StringLength(gameName);
-    Memcpy4(cpu, kAvailable + kPacketName, gameName, length + 1);
-    Memory::Write32(kAvailable + kPacketLength, length + 6);
-    SendTo(cpu, Memory::Read32(kAvailable + kAvailableSocket), kAvailable + kPacket, length + 6, 0, kAvailable + kServerAddr, kAddrBytes);
-    Memory::Write32(kAvailable + kSentTime, CurrentTime(cpu));
-    Memory::Write32(kAvailable + kResends, 0);
+    Memcpy4(cpu, Globals::kGameSpyAvailable + kPacketName, gameName, length + 1);
+    Memory::Write32(Globals::kGameSpyAvailable + kPacketLength, length + 6);
+    SendTo(cpu, Memory::Read32(Globals::kGameSpyAvailable + kAvailableSocket), Globals::kGameSpyAvailable + kPacket, length + 6, 0, Globals::kGameSpyAvailable + kServerAddr, kAddrBytes);
+    Memory::Write32(Globals::kGameSpyAvailable + kSentTime, CurrentTime(cpu));
+    Memory::Write32(Globals::kGameSpyAvailable + kResends, 0);
 }
 
 uint32_t SetAvailableResult(uint32_t result) {
@@ -777,24 +777,24 @@ uint32_t AvailableCheckThink(CpuContext* cpu) {
     GuestFrame frame(cpu, 0xA0);
     const uint32_t fromLength = frame[0x20], from = frame[0x28], reply = frame[0x40];
     Memory::Write32(fromLength, kAddrBytes);
-    const uint32_t s = Memory::Read32(kAvailable + kAvailableSocket);
+    const uint32_t s = Memory::Read32(Globals::kGameSpyAvailable + kAvailableSocket);
 
     if (int32_t(s) == -1)
         return SetAvailableResult(1);
 
     if (CanReceiveOnSocket(cpu, s)) {
-        const int32_t received = RecvFrom(cpu, Memory::Read32(kAvailable + kAvailableSocket), reply, 0x40, 0, from, fromLength);
+        const int32_t received = RecvFrom(cpu, Memory::Read32(Globals::kGameSpyAvailable + kAvailableSocket), reply, 0x40, 0, from, fromLength);
         uint32_t flags = 0;
         bool rejected = true;
 
-        if (received >= 7 && BytesEqual(from + kAddrIp, kAvailable + kServerAddr + kAddrIp, 4) &&
-            Memory::Read16(from + kAddrPort) == Memory::Read16(kAvailable + kServerAddr + kAddrPort) && BytesEqual(reply, kAvailableReply, 3)) {
+        if (received >= 7 && BytesEqual(from + kAddrIp, Globals::kGameSpyAvailable + kServerAddr + kAddrIp, 4) &&
+            Memory::Read16(from + kAddrPort) == Memory::Read16(Globals::kGameSpyAvailable + kServerAddr + kAddrPort) && BytesEqual(reply, kAvailableReply, 3)) {
             rejected = false;
             flags = Memory::Read32(reply + 3);
         }
 
         if (!rejected) {
-            CloseSocket(cpu, Memory::Read32(kAvailable + kAvailableSocket));
+            CloseSocket(cpu, Memory::Read32(Globals::kGameSpyAvailable + kAvailableSocket));
 
             if (flags & 1)
                 return SetAvailableResult(2);
@@ -806,15 +806,15 @@ uint32_t AvailableCheckThink(CpuContext* cpu) {
         }
     }
 
-    if (CurrentTime(cpu) > Memory::Read32(kAvailable + kSentTime) + kAvailableResend) {
-        if (Memory::Read32(kAvailable + kResends) == 1) {
-            CloseSocket(cpu, Memory::Read32(kAvailable + kAvailableSocket));
+    if (CurrentTime(cpu) > Memory::Read32(Globals::kGameSpyAvailable + kSentTime) + kAvailableResend) {
+        if (Memory::Read32(Globals::kGameSpyAvailable + kResends) == 1) {
+            CloseSocket(cpu, Memory::Read32(Globals::kGameSpyAvailable + kAvailableSocket));
             return SetAvailableResult(1);
         }
 
-        SendTo(cpu, Memory::Read32(kAvailable + kAvailableSocket), kAvailable + kPacket, Memory::Read32(kAvailable + kPacketLength), 0, kAvailable + kServerAddr, kAddrBytes);
-        Memory::Write32(kAvailable + kSentTime, CurrentTime(cpu));
-        Memory::Write32(kAvailable + kResends, Memory::Read32(kAvailable + kResends) + 1);
+        SendTo(cpu, Memory::Read32(Globals::kGameSpyAvailable + kAvailableSocket), Globals::kGameSpyAvailable + kPacket, Memory::Read32(Globals::kGameSpyAvailable + kPacketLength), 0, Globals::kGameSpyAvailable + kServerAddr, kAddrBytes);
+        Memory::Write32(Globals::kGameSpyAvailable + kSentTime, CurrentTime(cpu));
+        Memory::Write32(Globals::kGameSpyAvailable + kResends, Memory::Read32(Globals::kGameSpyAvailable + kResends) + 1);
     }
 
     return 0;

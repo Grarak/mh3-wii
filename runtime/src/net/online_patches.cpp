@@ -14,6 +14,7 @@
 // - NNBeginNegotiationWithSocket uses those NAT negotiation host names as
 //   they are instead of prefixing the game name (the sprintf patch).
 #include "online.h"
+#include "guest_globals.h"
 
 #include "abi_bridge.h"
 #include "fatal.h"
@@ -158,7 +159,6 @@ std::atomic<bool> community{false};
 // Online play was refused while cheats are on (AdmitOnline).
 std::atomic<bool> refused{false};
 
-constexpr uint32_t kOnlineMode = 0x8065AA84; // u8, GetOnlineMode (0x800CF26C): 2 the City, online
 constexpr const char* kRules[]{"Do not harass other players."};
 constexpr const char* kRefused[]{"Cheats are not allowed online,", "please don't harass other players."};
 } // namespace
@@ -184,7 +184,7 @@ void NoteTlsServer(NetHost::Tls& tls) {
 
 std::span<const char* const> OnlineNotice(bool loading) {
     if (loading)
-        return community && Memory::Read8(kOnlineMode) == 2 ? std::span<const char* const>(kRules) : std::span<const char* const>();
+        return community && Globals::System().gameMode == 2 ? std::span<const char* const>(kRules) : std::span<const char* const>();
 
     // Over the online screens' message window: the connection error the
     // refusal leads to. Their work pointer and window outlive net_data.rso:
@@ -192,7 +192,7 @@ std::span<const char* const> OnlineNotice(bool loading) {
     if (!refused || !RecompMod::RsoLinked("net_data.rso"))
         return {};
 
-    const uint32_t work = Memory::Read32(NetCtrl::kWorkPointer);
+    const uint32_t work = Memory::Read32(Globals::kNetState);
 
     if (work && Memory::Read32(work + NetCtrl::kDialog))
         return kRefused;

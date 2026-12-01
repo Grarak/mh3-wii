@@ -11,7 +11,7 @@
 //   0x800F2E9C  DemoStreamsReady: both streams can start
 //   0x800F2FD8  DemoStreamsPlay
 //
-// The driver's state is the block at 0x806D4FA0 (kDemo below). A demo starts
+// The driver's state is the block at 0x806D4FA0 (Globals::kDemoState). A demo starts
 // from one of three entries the field registers: when its area is the
 // current one (and the special cases of 0x803C4554 allow it), the driver
 // loads the demo's two streams (slot 0 its sound effects, slot 2 its music;
@@ -35,6 +35,7 @@
 // MH3_TRACE=demo logs the demo clock against the audio clock (the mixer's
 // rendered ticks since the streams started) and the host's.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "audio/native_audio_mixer.h"
 #include "dev_options.h"
 #include "game_step.h"
@@ -62,16 +63,14 @@ void func_800F2FD8(CpuContext*);
 namespace {
 
 // The driver's state block.
-constexpr uint32_t kDemo = 0x806D4FA0;
-
 enum : uint32_t {
-    kState = kDemo + 0x0,    // u8: 0 start, 1 waiting for a trigger, 2 loading, 3 preparing, 4 playing
-    kSlot = kDemo + 0x1,     // u8: the playing entry
-    kId = kDemo + 0x2,       // u8: the demo, 0xFF none
-    kClock = kDemo + 0x4,    // s32 demo steps (EventDemoGetSteps 0x803C48A4), the script clock
-    kForce0E = kDemo + 0x8,  // u8: 1 lets demo 0x0E start
-    kNoStream = kDemo + 0x9, // s8: demo_bgm_load's result, nonzero without streams
-    kEntries = kDemo + 0xC,  // three entries of 8 bytes
+    kState = Globals::kDemoState + 0x0,    // u8: 0 start, 1 waiting for a trigger, 2 loading, 3 preparing, 4 playing
+    kSlot = Globals::kDemoState + 0x1,     // u8: the playing entry
+    kId = Globals::kDemoState + 0x2,       // u8: the demo, 0xFF none
+    kClock = Globals::kDemoState + 0x4,    // s32 demo steps (EventDemoGetSteps 0x803C48A4), the script clock
+    kForce0E = Globals::kDemoState + 0x8,  // u8: 1 lets demo 0x0E start
+    kNoStream = Globals::kDemoState + 0x9, // s8: demo_bgm_load's result, nonzero without streams
+    kEntries = Globals::kDemoState + 0xC,  // three entries of 8 bytes
 };
 
 // An entry: u8 active, u8 phase (EventDemoUpdate: 0 start, 1 play, 2 end),
@@ -96,10 +95,6 @@ constexpr uint32_t kGlowFlags = 0x806BDBD1;   // u8: |= 0x81 within them (0x802B
 constexpr uint32_t kDemoStreams = 0x8059BADC;
 constexpr uint32_t kBgmManager = 0x80793B50;   // the field music's manager*
 constexpr uint32_t kStreamFiles = 0x80796EF8;  // u8[2]: the stream slots demo_bgm_load read, 0xFF none
-
-// Online mode bytes (GetOnlineMode 0x800CF26C, PlayMode_ck 0x800CF27C, inlined).
-constexpr uint32_t kOnlineMode = 0x8065AA84;
-constexpr uint32_t kPlayMode = 0x8065AA85;
 
 // The online demo's bytes (0x80145D74 and 0x80145F48, inlined).
 constexpr uint32_t kOnlineDemo = 0x8079B2E0 - 17296;
@@ -233,7 +228,7 @@ uint32_t EventDemoTriggered(GuestCall& game, uint32_t entry) {
     if (Memory::Read8(data + kDataArea) != area)
         return 0;
 
-    if (Memory::Read8(kOnlineMode) == 2 && Memory::Read8(kOnlineBusy) == 1)
+    if (Globals::System().gameMode == 2 && Memory::Read8(kOnlineBusy) == 1)
         return 0;
 
     const uint8_t id = Memory::Read8(data + kDataId);
@@ -342,14 +337,14 @@ uint32_t EventDemoUpdate(GuestCall& game, uint32_t entry) {
     if (phase == 0) {
         game.Call<CameraStart>({Id(), 0});
 
-        if (Memory::Read8(kOnlineMode) == 1) {
+        if (Globals::System().gameMode == 1) {
             game.Call<OnlineStart0>({Id()});
             Memory::Write8(kOnlineDemo + 5, 1);
             Memory::Write8(kOnlineDemo + 4, Id());
             game.Call<OnlineStart1>({Id()});
             game.Call<OnlineStart2>({Id()});
             game.Call<OnlineStart3>({Id()});
-        } else if (Memory::Read8(kPlayMode) == 5) {
+        } else if (Globals::System().playMode == 5) {
             game.Call<TourStart>({Id()});
         }
 
@@ -375,12 +370,12 @@ uint32_t EventDemoUpdate(GuestCall& game, uint32_t entry) {
             game.Call<FadeSet>({0, 2});
         }
 
-        if (Memory::Read8(kOnlineMode) == 1) {
+        if (Globals::System().gameMode == 1) {
             Memory::Write8(kOnlineDemo + 6, 1);
             game.Call<OnlineEnd0>();
             game.Call<OnlineEnd1>();
             game.Call<OnlineEnd2>({Id() == kDemoJhen ? 28u : 14u});
-        } else if (Memory::Read8(kPlayMode) == 5) {
+        } else if (Globals::System().playMode == 5) {
             game.Call<TourEnd>();
         }
 

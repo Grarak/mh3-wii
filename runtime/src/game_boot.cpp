@@ -17,6 +17,7 @@
 //   6, 7  takes the options from the system file and starts the title.
 // GameTasks::SkipStrapScreen (game_tasks.cpp) jumps from 2 to the end of 4.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "memory.h"
 #include "port_check.h"
@@ -26,30 +27,15 @@
 
 namespace {
 
-constexpr uint32_t kSystem = 0x8065AA60; // system_w
 enum : uint32_t {
-    kLanguage = 0x01,       // u8
-    kSoundMode = 0x03,      // u8
-    kBootState = 0x22,      // u8: 0 boot, 1-2 running
-    kFramePhase = 0x23,     // u8
-    kBootBusy = 0x2B,       // u8: 1 while the boot task runs
-    kResetDisabled = 0x31,  // u8: 1 = ignore HOME
-    kBootFF = 0x7E8,        // two u8 the boot sets to 0xFF
-    kSystemFileMade = 0x856, // u8: the system file exists or was made
-    kSaveReady = 0x857,     // u8: the save files check out
-    kSaveBusy = 0x865,      // u8: a NAND access runs (no reset meanwhile)
-    kBootZero = 0x871,      // u8 the boot clears
-    kTextureHook = 0x8C4,   // u32: called between the strap screen's texture loads
     kOptionCopy = 0x912,    // 31 bytes: the options the title starts with
-    kBootFlag = 0xA58,      // u8: cleared when the strap screen ends
 };
 
-constexpr uint32_t kOptions = 0x8065B510; // option_w
 constexpr uint32_t kSystemMutex = 0x8066B950;
 
 // Pad 0: the held buttons (u16; 0x3FF0 the remote's), the classic
 // controller's (0xFFFC), the pressed ones (0x10: A).
-constexpr uint32_t kPadHeld = 0x8065B89E, kPadClassicHeld = 0x8065B8AA, kPadPressed = 0x8065BA94;
+constexpr uint32_t kPadClassicHeld = 0x8065B8AA;
 constexpr uint16_t kRemoteButtons = 0x3FF0, kClassicButtons = 0xFFFC, kButtonA = 0x10;
 
 constexpr uint32_t kStrapAlpha = 0x807935D3; // u8: the strap screen's fade
@@ -167,8 +153,8 @@ void BootInit(CpuContext* ctx) {
     game.Call<BootInitA>();
     game.Call<BootInitB>();
     game.Call<PadInit>();
-    Write8(kSystem + kSoundMode, uint8_t(game.Call<SCGetSoundMode>()));
-    Write8(kSystem + kLanguage, uint8_t(game.Call<SCGetLanguage>()));
+    Globals::System().soundMode = uint8_t(game.Call<SCGetSoundMode>());
+    Globals::System().scLanguage = uint8_t(game.Call<SCGetLanguage>());
     game.Call<BootInitC>();
     game.Call<BootInitD>();
     game.Call<InitDrawBuckets>();
@@ -177,11 +163,11 @@ void BootInit(CpuContext* ctx) {
     Memory::Write32(frame[8], 0);
     game.Call<BootInitF>({frame[8]});
     game.Call<BootInitG>();
-    Write8(kSystem + kBootState, 0);
-    Write8(kSystem + kFramePhase, 0);
-    Write8(kSystem + kBootZero, 0);
-    Write8(kSystem + kBootFF, 0xFF);
-    Write8(kSystem + kBootFF + 1, 0xFF);
+    Globals::System().bootState = 0;
+    Globals::System().framePhase = 0;
+    Globals::System().errorSeen = 0;
+    Globals::System().bootFF[0] = 0xFF;
+    Globals::System().bootFF[1] = 0xFF;
     game.Call<BootInitH>();
     game.Call<BootInitI>();
     game.Call<BootInitJ>();
@@ -229,7 +215,7 @@ public:
             SaveCheck();
             break;
         case 6:
-            game_.Call<Memcpy>({kSystem + kOptionCopy, kOptions, 31});
+            game_.Call<Memcpy>({Globals::kSystem + kOptionCopy, Globals::kOptions, 31});
             Write8(task_ + tPhase, 7);
             break;
         case 7:
@@ -286,7 +272,7 @@ private:
     }
 
     void SaveBusy(uint8_t busy) {
-        Write8(kSystem + kSaveBusy, busy);
+        Globals::System().saveBusy = busy;
     }
 
     void Start() {
@@ -296,13 +282,13 @@ private:
         Write8(task_ + tState, 0);
         Write8(task_ + tSubState, 0);
         game_.Call<SetSoftresetFlag>({0});
-        Write8(kSystem + kBootBusy, 1);
-        Write8(kSystem + kResetDisabled, 1);
+        Globals::System().bootBusy = 1;
+        Globals::System().resetDisabled = 1;
         game_.Call<StrapSetup>();
         game_.Call<StrapSetupB>();
         game_.Call<UITextureTPL>({0x90F49000, 5});
         const uint32_t loaded = game_.Call<UITextureTPL>({0x90001000, 255});
-        game_(Memory::Read32(kSystem + kTextureHook), {loaded});
+        game_(Globals::System().textureHook, {loaded});
         game_.Call<UITextureTPL>({0x90001660, 253});
     }
 
@@ -320,7 +306,7 @@ private:
         game_.Call<SubTransSet>({StrapDraw, 1, Words()});
 
         if (Timer() > 30) {
-            const uint16_t remote = Memory::Read16(kPadHeld) & kRemoteButtons;
+            const uint16_t remote = Globals::PadHeld() & kRemoteButtons;
             uint16_t classic = 0;
 
             if (uint8_t(game_.Call<GetControlType>({0})) == 2)
@@ -347,8 +333,8 @@ private:
         Write16(tTimer, uint16_t(timer));
 
         if (timer > 20) {
-            Write8(kSystem + kResetDisabled, 0);
-            Write8(kSystem + kBootFlag, 0);
+            Globals::System().resetDisabled = 0;
+            Globals::System().bootFlag = 0;
             game_.Call<StrapEnd>();
             NextPhase();
             Write8(task_ + tState, 0);
@@ -356,9 +342,9 @@ private:
     }
 
     void StartTitle() {
-        game_.Call<ApplyOptions>({kSystem + kOptionCopy});
-        Write8(kSystem + kBootBusy, 0);
-        Write8(kSystem + kBootState, 2);
+        game_.Call<ApplyOptions>({Globals::kSystem + kOptionCopy});
+        Globals::System().bootBusy = 0;
+        Globals::System().bootState = 2;
         game_.Call<TitleSetupA>();
         game_.Call<SetSoftresetFlag>({1});
         game_.Call<TitleSetupB>();
@@ -383,7 +369,7 @@ private:
     // Phase 5: the save files. Each state's step returns false when it shut
     // the console down, which skips the message at the end.
     void SaveCheck() {
-        pressed_ = Memory::Read16(kPadPressed);
+        pressed_ = Globals::PadPressed();
         Memory::Write32(kNandMessageClock, (Memory::Read32(kNandMessageClock) + 410) & 0x7FFF);
         bool message = true;
 
@@ -442,7 +428,7 @@ private:
                 SaveBusy(1);
                 SetState(4);
                 Write16(tTimer, 30);
-                Write8(kSystem + kSaveReady, 0);
+                Globals::System().saveReady = 0;
                 game_.Call<CheckDone>();
             }
 
@@ -529,7 +515,7 @@ private:
             if (const uint32_t result = game_.Call<SystemFilePoll>(); Failed(result)) {
                 return Fail();
             } else if (result == 1) {
-                Write8(kSystem + kSystemFileMade, 1);
+                Globals::System().systemFileMade = 1;
                 Write8(kNextDataFile, 0);
                 NextSubState();
             }
@@ -581,7 +567,7 @@ private:
             } else if (result == 1) {
                 SaveBusy(0);
                 NextSubState();
-                Write8(kSystem + kSaveReady, 1);
+                Globals::System().saveReady = 1;
                 Write16(tTimer, 60);
             }
 
@@ -591,7 +577,7 @@ private:
                 Write16(tTimer, uint16_t(Timer() - 1));
             } else {
                 Write8(task_ + tPhase, 6);
-                Write8(kSystem + kSystemFileMade, 1);
+                Globals::System().systemFileMade = 1;
             }
 
             break;
@@ -642,7 +628,7 @@ private:
                 NextSubState(2);
                 Write16(tTimer, 30);
                 game_.Call<SystemFileReadDone>();
-                Write8(kSystem + kSystemFileMade, 1);
+                Globals::System().systemFileMade = 1;
                 SaveBusy(1);
             }
 
@@ -651,7 +637,7 @@ private:
             if (const uint32_t result = game_.Call<SystemFilePoll>(); Failed(result)) {
                 return Fail();
             } else if (result == 1) {
-                Write8(kSystem + kSystemFileMade, 1);
+                Globals::System().systemFileMade = 1;
                 SaveBusy(1);
                 NextSubState();
                 Write16(tTimer, 30);
@@ -763,7 +749,7 @@ private:
                 return Fail();
 
             if (result == 1) {
-                Write8(kSystem + kSaveReady, 0);
+                Globals::System().saveReady = 0;
                 Write16(tTimer, 60);
                 NextSubState();
             }

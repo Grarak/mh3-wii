@@ -29,6 +29,7 @@
 // fdlibm also stores EDOM to errno (0x807972C8) for a NaN, infinite or
 // negative sqrt argument; the port drops that store.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "effect_particle.h"
 #include "fatal.h"
 #include "memory.h"
@@ -66,7 +67,6 @@ REGISTER_NATIVE_FUNCTION_AS(0x80464488, MH3_Atan2f, "atan2f");
 // dsin, dcos} at 0x805744A0; each value interpolated with the fraction (the
 // paired-single madd, one rounding) and the sine negated for a negative angle.
 void SinCosRadHost(double radians, float& sine, float& cosine) {
-    constexpr uint32_t kTable = 0x805744A0;
     const float index = float(radians) * MemoryInline::FlatReadFloat32(0x8079FF60 - 31528); // 256 / 2 pi
     float magnitude = std::fabs(index);
 
@@ -75,7 +75,7 @@ void SinCosRadHost(double radians, float& sine, float& cosine) {
 
     const uint32_t whole = uint32_t(magnitude);
     const float fraction = magnitude - float(whole & 0xFFFF);
-    const uint32_t entry = kTable + 16 * (whole & 0xFF);
+    const uint32_t entry = Globals::kSinCosTable + 16 * (whole & 0xFF);
     const float s = float(PPC_Fmadds(MemoryInline::FlatReadFloat32(entry + 8), fraction, MemoryInline::FlatReadFloat32(entry + 0)));
     cosine = float(PPC_Fmadds(MemoryInline::FlatReadFloat32(entry + 12), fraction, MemoryInline::FlatReadFloat32(entry + 4)));
     sine = index < 0.0f ? -s : s;
@@ -105,7 +105,6 @@ REGISTER_NATIVE_FUNCTION_AS(0x8009C7C4, MH3_SinCosRad, "SinCosRad");
 // uses, so translated callers call it directly.
 extern "C" void func_8009C838(CpuContext* ctx);
 namespace {
-constexpr uint32_t kSinCosTable = 0x805744A0;
 constexpr uint32_t kRad2Index = 0x80798438; // 256 / 2 pi
 constexpr uint32_t kIndexPeriod = 0x80798430;
 
@@ -124,7 +123,7 @@ SinCos LookUp(float index, float period) {
 
     const uint32_t whole = magnitude >= 65535.0f ? 65535u : magnitude > 0.0f ? uint32_t(magnitude) : 0u;
     const float fraction = magnitude - float(whole);
-    const uint32_t entry = kSinCosTable + 16 * (whole & 0xFF);
+    const uint32_t entry = Globals::kSinCosTable + 16 * (whole & 0xFF);
     float s = PpcFmaFloatInline(MemoryInline::FlatReadFloat32(entry + 8), fraction, MemoryInline::FlatReadFloat32(entry + 0));
     const float c = PpcFmaFloatInline(MemoryInline::FlatReadFloat32(entry + 12), fraction, MemoryInline::FlatReadFloat32(entry + 4));
 #if defined(__aarch64__)

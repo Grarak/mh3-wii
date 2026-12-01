@@ -5,6 +5,7 @@
 // lobby's session byte is 7 or 8: 0x80363A90). The cheat wrapper registered
 // over it (cheat_movement.cpp) calls this port.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "memory.h"
 #include "port_check.h"
 
@@ -12,14 +13,11 @@
 
 namespace {
 
-constexpr uint32_t kOnlineMode = 0x8065AA84u; // u8, what GetOnlineMode (0x800CF26C) returns
-constexpr uint32_t kLobby = 0x806ACFC4u;      // lobby_w: u8 state, +0xAC the session
-
 bool OnlineSkillSet() {
-    if (MemoryInline::FlatRead8(kOnlineMode) != 2)
+    if (Globals::System().gameMode != 2)
         return false;
 
-    const uint32_t state = MemoryInline::FlatRead8(kLobby);
+    const uint32_t state = MemoryInline::FlatRead8(Globals::kLobby);
 
     if (state == 6)
         return true;
@@ -27,7 +25,7 @@ bool OnlineSkillSet() {
     if (state != 15)
         return false;
 
-    const uint32_t session = MemoryInline::FlatRead8(MemoryInline::FlatRead32(kLobby + 0xAC));
+    const uint32_t session = MemoryInline::FlatRead8(MemoryInline::FlatRead32(Globals::kLobby + 0xAC));
     return session == 7 || session == 8;
 }
 

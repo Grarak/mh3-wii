@@ -18,6 +18,7 @@
 // (PLW+0x20, a tick at a time) gets the same for its tests in code that runs
 // once a step (kind 2 sites).
 #include "cheats.h"
+#include "guest_globals.h"
 #include "game_step.h"
 #include "step_counter.h"
 #include "port_check.h"
@@ -33,14 +34,10 @@
 
 namespace {
 
-constexpr uint32_t kCounter = 0x8065AA6C;                    // system_w+0xC: u32 steps
-constexpr uint32_t kPlaySteps = 0x8065B2F4;                  // system_w+0x894: u32 steps of play time
-constexpr uint32_t kPlaySeconds = 0x8065B2F0;                // system_w+0x890: u32 seconds of play time
 constexpr uint32_t kPlaySecondsMax = 35999999;               // 9999:59:59
-constexpr uint32_t kVillage = 0x806ACFC4;                    // village scene work
-constexpr uint32_t kVillageSteps = kVillage + 0x30;          // u32
-constexpr uint32_t kVillageCountdown = kVillage + 0x28;      // u8
-constexpr uint32_t kVillageRamp = kVillage + 0x34;           // s16: steps in the current state, +-60
+constexpr uint32_t kVillageSteps = Globals::kLobby + 0x30;          // u32
+constexpr uint32_t kVillageCountdown = Globals::kLobby + 0x28;      // u8
+constexpr uint32_t kVillageRamp = Globals::kLobby + 0x34;           // s16: steps in the current state, +-60
 constexpr uint32_t kVillageTalk = 0x806ACD48;                // village talk work
 constexpr uint32_t kVillageTalkSteps = kVillageTalk + 0x150; // u32
 
@@ -51,7 +48,7 @@ constexpr uint32_t kAreaSteps[] = {0x806C04E8, 0x806C02D8, 0x806C046C};
 constexpr uint32_t kQuestSteps = 0x806C7D00;
 
 bool IsCounter(uint32_t address) {
-    return address == kCounter || address == kPlaySteps || address == kVillageSteps || address == kVillageTalkSteps || address == kQuestSteps ||
+    return address == (Globals::kSystem + 0xc) || address == (Globals::kSystem + 0x894) || address == kVillageSteps || address == kVillageTalkSteps || address == kQuestSteps ||
            std::find(std::begin(kAreaSteps), std::end(kAreaSteps), address) != std::end(kAreaSteps);
 }
 
@@ -99,7 +96,7 @@ extern "C" uint32_t MH3_HookedLoad32(uint32_t base, int32_t offset, uint32_t pc)
 }
 
 bool StepCounter::Every(uint32_t n, uint32_t k) {
-    const uint32_t counter = Memory::Read32(kCounter), ticks = GameStep::Ticks();
+    const uint32_t counter = Globals::System().stepCounter, ticks = GameStep::Ticks();
 
     if (n == 0)
         return counter == k; // the guest's divwu by 0 gives 0: counter - 0 * 0
@@ -112,7 +109,7 @@ bool StepCounter::Every(uint32_t n, uint32_t k) {
 // RunTasks: the counter advances by the ticks of this step (RunTasks adds 1).
 extern "C" void func_800416F8(CpuContext* ctx);
 extern "C" void MH3_RunTasks(CpuContext* ctx) {
-    Memory::Write32(kCounter, Memory::Read32(kCounter) + GameStep::Ticks() - 1);
+    Globals::System().stepCounter = Globals::System().stepCounter + GameStep::Ticks() - 1;
     func_800416F8(ctx);
 }
 REGISTER_NATIVE_FUNCTION_AS(0x800416F8, MH3_RunTasks, "RunTasks");
@@ -125,14 +122,14 @@ static void PlayTimeTickPort(CpuContext*) {
         return;
 
     for (uint32_t i = 0, ticks = GameStep::Ticks(); i < ticks; ++i) {
-        const uint32_t steps = Memory::Read32(kPlaySteps) + 1;
-        Memory::Write32(kPlaySteps, steps);
+        const uint32_t steps = Globals::System().playSteps + 1;
+        Globals::System().playSteps = steps;
 
         if (steps % 30 != 0)
             continue;
 
-        const uint32_t seconds = Memory::Read32(kPlaySeconds) + 1;
-        Memory::Write32(kPlaySeconds, seconds > kPlaySecondsMax ? kPlaySecondsMax : seconds);
+        const uint32_t seconds = Globals::System().playSeconds + 1;
+        Globals::System().playSeconds = seconds > kPlaySecondsMax ? kPlaySecondsMax : seconds;
     }
 }
 

@@ -36,6 +36,7 @@
 //   wait TICKS            run the next commands TICKS ticks of game time later
 //   list                  print each monster's kind, action and position
 #include "monster_control.h"
+#include "guest_globals.h"
 
 #include "abi_bridge.h"
 #include "guest_call.h"
@@ -86,9 +87,7 @@ enum : uint32_t {
 };
 
 #ifdef MH3_DEVELOPMENT
-constexpr uint32_t kStepCounter = 0x8065AA6C; // ticks of game time
 constexpr uint32_t kHunterPosition = 0x3C;    // PLW f32[3] (the teleporter cheat's)
-constexpr uint32_t kMapNo = 0x806BB805, kAreaNo = 0x806BB806; // u8: get_now_mapno, get_now_areano
 
 // The PLW's action (player_work.h).
 enum : uint32_t {
@@ -165,7 +164,7 @@ void ListHunter(uint32_t plw) {
     const uint32_t channel = chr ? chr + 4 : 0;
     std::fprintf(stderr,
                  "MH3 monster control: hunter %08x map %u area %u group %u action %u.%u state %u timer %d motion %u frame %.2f end %.1f loop %.1f rate %.2f at %.1f %.1f %.1f\n",
-                 plw, Memory::Read8(kMapNo), Memory::Read8(kAreaNo), Memory::Read8(plw + kHunterGroup), Memory::Read8(plw + kHunterKind), Memory::Read16(plw + kHunterAction), Memory::Read8(plw + kHunterState),
+                 plw, unsigned(Globals::MapNo()), unsigned(Globals::AreaNo()), Memory::Read8(plw + kHunterGroup), Memory::Read8(plw + kHunterKind), Memory::Read16(plw + kHunterAction), Memory::Read8(plw + kHunterState),
                  int32_t(Memory::Read32(plw + kHunterTimer)), chr ? Memory::Read16(chr + 0x54) : 0u, channel ? F(channel + 0x74) : 0.0f, channel ? F(channel + 0xA4) : 0.0f,
                  channel ? F(channel + 0xBC) : 0.0f, channel ? F(channel + 0x5C) : 0.0f, F(plw + kHunterPosition), F(plw + kHunterPosition + 4), F(plw + kHunterPosition + 8));
 }
@@ -244,7 +243,7 @@ void Run(GuestCall& game, Control& c, const std::string& line) {
             game.Call<SetPosition>({work}, {double(x), double(y), double(z)});
     } else if (word == "area" && in >> arg) {
         if (need()) {
-            const uint8_t area = arg == "here" ? Memory::Read8(kAreaNo) : uint8_t(std::stoul(arg));
+            const uint8_t area = arg == "here" ? Globals::AreaNo() : uint8_t(std::stoul(arg));
 
             // EnemySetUp's first action copies the area to these two too.
             for (const uint32_t field : {uint32_t(kArea), 0x48Eu, 0x512u})
@@ -421,7 +420,7 @@ void NoteAction(CpuContext* ctx, const ActionStart& a) {
 
     std::fprintf(stderr, "MH3 monster action: work %08x kind %u %u.%u -> %u.%u (asked %u.%u, how %u, lr %08x%s) tick %u time %.2f scale %.3f yaw %d at %.1f %.1f %.1f\n", a.work, kind,
                  a.fromMode, a.fromSub, Memory::Read8(a.work + kMode), Memory::Read8(a.work + kSub), a.mode, a.sub, a.how, a.caller, g_commanded ? ", control" : "",
-                 Memory::Read32(kStepCounter), GameStep::Elapsed(), GameStep::Scale(), a.yaw, a.x, a.y, a.z);
+                 uint32_t(Globals::System().stepCounter), GameStep::Elapsed(), GameStep::Scale(), a.yaw, a.x, a.y, a.z);
 }
 #endif
 

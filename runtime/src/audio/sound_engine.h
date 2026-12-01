@@ -18,6 +18,7 @@
 // Voices are reached through SoundVoice (sound_voice.h) and SdkMix.
 #include "abi_bridge.h"
 #include "memory_access.h"
+#include "guest_globals.h"
 
 #include <cstdint>
 
@@ -49,7 +50,7 @@ constexpr uint32_t kStreamChannelBytes = 0x80796ED4, kStreamChunkBytes = 0x80796
 // Stream gain per category (set_str_*_main_vol): selector byte [idx], two
 // gains with their previous values.
 constexpr uint32_t kStreamGainSelect = 0x80796E70;
-constexpr uint32_t kStreamGainA = 0x80796E78, kStreamGainAOld = 0x80796E7C, kStreamGainANew = 0x80796E80;
+constexpr uint32_t kStreamGainA = 0x80796E78, kStreamGainAOld = 0x80796E7C;
 constexpr uint32_t kStreamGainB = 0x80796E88, kStreamGainBOld = 0x80796E8C, kStreamGainBNew = 0x80796E90;
 
 // Doubly linked list nodes: next +4, prev +8; a list is its head node.

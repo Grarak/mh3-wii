@@ -1,4 +1,5 @@
 #include "controller_host.h"
+#include "guest_globals.h"
 #include "fatal.h"
 #include "abi_bridge.h"
 #include "ios_host.h"
@@ -104,10 +105,10 @@ void RunControllerSelfTests(CpuContext* cpu) {
     // The pointer in the picture's middle: B held, two level dots of a sensor
     // bar above the screen around the camera's middle (KPAD as KpadInit sets
     // it up).
-    constexpr uint32_t kpad = 0x8065D310, distMax = 0x80793378;
+    constexpr uint32_t distMax = 0x80793378;
     const std::pair<uint32_t, float> kpadSetup[] = {
-        {kpad + 0xD4, 0.0f},   {kpad + 0xD8, -1.0f},     {kpad + 0xDC, 1.0f},     {kpad + 0xE0, 0.0f},  {kpad + 0xE4, 0.0f},
-        {kpad + 0xE8, -0.2f},  {kpad + 0xEC, 2.272727f}, {kpad + 0x1A0, 0.521f},  {kpad + 0x1A4, 0.521f}, {distMax, 4.0f},
+        {Globals::kKpad + 0xD4, 0.0f},   {Globals::kKpad + 0xD8, -1.0f},     {Globals::kKpad + 0xDC, 1.0f},     {Globals::kKpad + 0xE0, 0.0f},  {Globals::kKpad + 0xE4, 0.0f},
+        {Globals::kKpad + 0xE8, -0.2f},  {Globals::kKpad + 0xEC, 2.272727f}, {Globals::kKpad + 0x1A0, 0.521f},  {Globals::kKpad + 0x1A4, 0.521f}, {distMax, 4.0f},
     };
 
     uint32_t kpadSaved[std::size(kpadSetup)];

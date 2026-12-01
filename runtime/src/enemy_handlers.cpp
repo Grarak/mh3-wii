@@ -19,6 +19,7 @@
 //   0x8016CDB8 EntryMove(entry): a held small monster's table entry follows
 //              its group to another area after a while
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "game_step.h"
 #include "guest_call.h"
 #include "guest_fields.h"
@@ -50,8 +51,6 @@ enum : uint32_t {
     Shortcut = 0x8012ED54,
     Vec3Set = 0x8005000C,
 };
-
-constexpr uint32_t kEntries = 0x806A7960; // small monsters, in pairs of 0x44 bytes
 
 uint32_t Kind(GuestCall& game, uint32_t em) {
     return game.Call<MapKind>({R8(em + 0x1E0)}) & 0xFF;
@@ -208,7 +207,7 @@ uint32_t JaggiCount(GuestCall& game, uint32_t em) {
                 count = (count + 1) & 0xFF;
 
     for (uint32_t i = 0; i < 0x80; ++i) {
-        const uint32_t e = kEntries + i * 0x44;
+        const uint32_t e = Globals::kSummons + i * 0x44;
 
         if (R8(e) != 0 && R8(e + 2) == 10 && R8(e + 9) == slot && R8(e + 8) == 4)
             count = (count + 1) & 0xFF;

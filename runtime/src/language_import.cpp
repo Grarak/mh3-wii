@@ -9,6 +9,7 @@
 // lacks (228 characters): the Japanese disc's font, or a TrueType or OpenType
 // font named by the translation.
 #include "language_import.h"
+#include "guest_globals.h"
 #include "disc_image.h"
 #include "fs_status.h"
 #include "language_pack.h"
@@ -37,7 +38,7 @@ using namespace LanguagePack;
 
 constexpr uint32_t kCell = 32;
 constexpr uint32_t kAtlasWidth = 2048;
-constexpr uint32_t kEuropeanGlyphTable = 0x80580818, kEuropeanGlyphs = 228;
+constexpr uint32_t kEuropeanGlyphs = 228;
 
 // main.dol's message arrays, English: the disc and controller messages, the
 // save check's at boot.
@@ -1013,7 +1014,7 @@ Status Build(const std::filesystem::path& gameData, const std::string& code, con
 
     // The glyphs the European font does not have.
     const std::span<const uint8_t> dol = executable.data;
-    const size_t table = executable.Offset(kEuropeanGlyphTable);
+    const size_t table = executable.Offset(Globals::kGlyphTable);
 
     for (uint32_t i = 0; i < kEuropeanGlyphs; ++i)
         known.insert(Word(dol, table + i * 4) >> 16);

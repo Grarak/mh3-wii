@@ -41,6 +41,7 @@
 //   0x800953A8 SetEffectMtx(handle, index, mtx): stores it (identity for
 //     null, setting the flag). Both return 0 for an index past 7.
 #include "game_step.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "port_check.h"
 #include "res_anm_keys.h"
@@ -72,9 +73,6 @@ enum : uint32_t {
 };
 
 constexpr uint32_t r2 = 0x8079FF60;           // the sda2 base
-constexpr uint32_t kTickCounter = 0x8065AA6C; // system_w+0xC (ticks, step_counter.cpp)
-constexpr uint32_t kRandSeed = 0x8065AA78;    // system_w+0x18: RNG 0 (s16)
-constexpr uint32_t kKindMap = 0x805CF500;     // u8[256], 255: unmapped
 constexpr uint32_t kEntrySize = 52, kEntryFlags = 171, kEntryMtx = 172;
 
 float F(uint32_t a) {
@@ -150,8 +148,8 @@ uint32_t NextRand(uint32_t seed) {
 
 // 0x800CEF20 for RNG 0.
 uint32_t Rand() {
-    const uint32_t seed = NextRand(Memory::Read16(kRandSeed));
-    Memory::Write16(kRandSeed, uint16_t(seed));
+    const uint32_t seed = NextRand(Globals::System().seeds[0]);
+    Globals::System().seeds[0] = uint16_t(seed);
     return seed;
 }
 
@@ -173,7 +171,7 @@ void SeaSurfacePort(CpuContext* ctx) {
         // units a tick: here of the step's game time (the counter and the
         // part of a tick past it), so it moves every step instead of holding
         // between ticks.
-        const double ticks = double(Memory::Read32(kTickCounter)) + GameStep::Fraction();
+        const double ticks = double(Globals::System().stepCounter) + GameStep::Fraction();
         game.Call<SinIdx>({uint32_t(std::fmod(ticks * 128.0, 65536.0))});
         F(mtx + 12, F(r2 - 8660) * game.F1());
         float v = F(mtx + 28) + F(r2 - 7740) * Step();
@@ -209,7 +207,7 @@ void Mat6ScrollPort(CpuContext* ctx) {
     const uint32_t self = frame.Arg(3), mdl = self + 36, color = frame[24];
     uint32_t kind = Memory::Read8(self + 480);
 
-    if (const uint32_t mapped = Memory::Read8(kKindMap + kind); mapped != 255)
+    if (const uint32_t mapped = Memory::Read8(Globals::kMapKinds + kind); mapped != 255)
         kind = mapped;
 
     if (kind == 6 && Memory::Read8(self + 481) == 1) {
@@ -297,7 +295,7 @@ void ObjectListPort(CpuContext* ctx) {
         } else if (kept != rolls.end()) {
             roll = kept->second;
         } else {
-            const uint32_t first = NextRand(Memory::Read16(kRandSeed));
+            const uint32_t first = NextRand(Globals::System().seeds[0]);
             roll.scale = scaleBase + scaleStep * float(int32_t(first % 20));
             roll.random = NextRand(first);
             rolls[obj] = roll;

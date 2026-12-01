@@ -11,6 +11,7 @@
 // network configuration calls (NWC24's suspend and resume around a socket
 // call before SOStartup, NCD's link status) stay guest calls.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "memory.h"
 
@@ -57,8 +58,6 @@ enum : uint32_t {
 };
 
 constexpr uint32_t kDevice = 0x80631B38; // "/dev/net/ip/top"
-constexpr uint32_t kCurrentThread = 0x800000E4;
-constexpr uint32_t kBusClock = 0x800000F8;
 constexpr uint32_t kThreadSocketError = 0x30C;
 constexpr uint32_t kMsrEe = 0x8000;
 
@@ -159,7 +158,7 @@ struct InterruptsOff {
 
 // The current thread's socket error, or the library's with no thread.
 void StoreError(int32_t error) {
-    if (const uint32_t thread = Memory::Read32(kCurrentThread))
+    if (const uint32_t thread = Globals::CurrentThread())
         Memory::Write32(thread + kThreadSocketError, uint32_t(error));
     else
         Memory::Write32(kError, uint32_t(error));
@@ -228,7 +227,7 @@ int32_t GetFd(CpuContext* cpu, uint32_t& fd) {
         error = kEInval;
     else if (int32_t(Memory::Read32(kStartState)) < 0)
         error = kEBusy;
-    else if (!Memory::Read32(kCurrentThread))
+    else if (!Globals::CurrentThread())
         error = kEFatal;
     else
         fd = Memory::Read32(kFd);
@@ -297,7 +296,7 @@ int32_t StartFd(CpuContext* cpu, StartedFd& out) {
     } else if (state == 2) {
         if (int32_t(Memory::Read32(kStartState)) < 0)
             error = kEBusy;
-        else if (!Memory::Read32(kCurrentThread))
+        else if (!Globals::CurrentThread())
             error = kEFatal;
         else {
             out.opened = 0;
@@ -307,7 +306,7 @@ int32_t StartFd(CpuContext* cpu, StartedFd& out) {
         }
     } else if (int32_t(Memory::Read32(kStartState)) > -2) {
         error = kEBusy;
-    } else if (!Memory::Read32(kCurrentThread)) {
+    } else if (!Globals::CurrentThread()) {
         error = kEFatal;
     } else {
         Memory::Write32(kStartState, 0xFFFFFFFF);
@@ -612,7 +611,7 @@ int32_t Poll(CpuContext* cpu, uint32_t fds, uint32_t count, int64_t timeout) {
         return SetError(cpu, kENoMem);
 
     const uint32_t entries = block + 0x20;
-    const int64_t ticksPerMs = Memory::Read32(kBusClock) / 4000;
+    const int64_t ticksPerMs = Globals::BusClock() / 4000;
     const int64_t wait = timeout < 0 ? timeout : timeout / ticksPerMs;
     Memory::Write32(block, uint32_t(uint64_t(wait) >> 32));
     Memory::Write32(block + 4, uint32_t(wait));
@@ -875,7 +874,7 @@ int64_t SystemTime(CpuContext* cpu) {
 }
 
 int64_t TicksPerMs() {
-    return Memory::Read32(kBusClock) / 4000;
+    return Globals::BusClock() / 4000;
 }
 
 void SleepMs(CpuContext* cpu, uint32_t ms) {
@@ -959,7 +958,7 @@ int32_t Cleanup(CpuContext* cpu) {
         result = kENetDown;
     } else if (int32_t(Memory::Read32(kStartState)) < 0) {
         result = kEBusy;
-    } else if (!Memory::Read32(kCurrentThread)) {
+    } else if (!Globals::CurrentThread()) {
         result = kEFatal;
     } else {
         Memory::Write32(kStartState, 0xFFFFFFFF);
@@ -1009,7 +1008,7 @@ int32_t StartupEx(CpuContext* cpu, uint32_t timeoutMs) {
             result = kEBusy;
             StoreError(result);
             off.Restore();
-        } else if (!Memory::Read32(kCurrentThread)) {
+        } else if (!Globals::CurrentThread()) {
             result = kEFatal;
             StoreError(result);
             off.Restore();
@@ -1200,7 +1199,7 @@ extern "C" void MH3_SOFill(CpuContext* cpu) {
 REGISTER_NATIVE_FUNCTION_AS(0x8051DC8C, MH3_SOFill, "SOFill");
 
 extern "C" void MH3_SOGetError(CpuContext* cpu) {
-    const uint32_t thread = Memory::Read32(kCurrentThread);
+    const uint32_t thread = Globals::CurrentThread();
     cpu->gpr[3] = thread ? Memory::Read32(thread + kThreadSocketError) : Memory::Read32(kError);
 }
 REGISTER_NATIVE_FUNCTION_AS(0x8051F790, MH3_SOGetError, "SOGetError");

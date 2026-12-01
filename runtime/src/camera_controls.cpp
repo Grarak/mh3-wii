@@ -21,6 +21,7 @@
 //               stick's length (s16 at +0xD4), r4 the length
 // Float steps are single operations as the originals' fsubs and fmuls.
 #include "guest_call.h"
+#include "guest_globals.h"
 #include "memory.h"
 #include "port_check.h"
 
@@ -79,15 +80,10 @@ enum : uint32_t {
     VecCopy = 0x80041EA4,      // (to, from) -> to
 };
 
-constexpr uint32_t kCameraBlocked = 0x806D4FA0; // u8: > 1 no camera input
-constexpr uint32_t kRows = 0x805D03A8;          // distance rows, 28 bytes
-constexpr uint32_t kRowsSwimming = 0x805D0488;
-constexpr uint32_t kRowRidingMid = kRows + 140;
-constexpr uint32_t kZero = 0x8079C998;          // f32 0
+constexpr uint32_t kRowRidingMid = Globals::kCameraRows + 140;
 constexpr uint32_t kSurface = 0x8079CA2C;       // f32: the surfaced height
 constexpr uint32_t kFull = 0x8079CA08;          // f32 65536
 constexpr uint32_t kSwingScale = 0x8079CA0C;    // f32 c
-constexpr uint32_t kFrameEvent0 = 0x8079C9E0;   // f32 frames
 constexpr uint32_t kFrameEvent1 = 0x8079CA30;
 
 float F(uint32_t address) {
@@ -168,7 +164,7 @@ static void CameraUsablePort(CpuContext* ctx) {
         // The callees take no arguments; r3 carries the last result, as there.
         uint32_t r3 = game.Call<CameraBusy>({plw});
 
-        if (r3 == 1 || Memory::Read8(kCameraBlocked) > 1 || (r3 = game.Call<CameraLocked>({0})) == 1 || (r3 = game.Call<CameraAiming>({r3})) == 1 ||
+        if (r3 == 1 || Globals::DemoState() > 1 || (r3 = game.Call<CameraLocked>({0})) == 1 || (r3 = game.Call<CameraAiming>({r3})) == 1 ||
             Memory::Read8(plw + kPlwNoCamera) != 0 || game.Call<TargetHeld>({plw, 0}) == 1 || (r3 = game.Call<CameraEvent>({plw, 1})) == 1) {
             usable = 0;
         } else if (int8_t((r3 = game.Call<CameraView>({r3}))) == 0 || int8_t((r3 = game.Call<CameraView>({r3}))) == 1) {
@@ -191,11 +187,11 @@ static void CameraEventPort(CpuContext* ctx) {
             return Memory::Read8(plw + kPlwActionKind) == 6 && Memory::Read16(plw + kPlwAction) == action;
         };
 
-        const auto atFrame = [&](uint32_t n, uint32_t frameAt) { return game.Call<FrameCheck>({plw, n}, {F(frameAt), F(kZero)}) == 1; };
+        const auto atFrame = [&](uint32_t n, uint32_t frameAt) { return game.Call<FrameCheck>({plw, n}, {F(frameAt), Globals::FloatZero()}) == 1; };
 
         switch (kind) {
         case 0:
-            event = acting(62) && atFrame(0, kFrameEvent0);
+            event = acting(62) && atFrame(0, Globals::kFloatTwo);
             break;
         case 1:
             event = acting(62) && atFrame(2, kFrameEvent1);
@@ -219,7 +215,7 @@ static void CameraTargetModePort(CpuContext* ctx) {
     GuestCall game{ctx};
     const uint32_t camera = frame.Arg(3), plw = frame.Arg(4);
     const uint32_t offset = frame[44], eye = frame[32], target = frame[20], rowTarget = frame[8];
-    const uint32_t zero = Memory::Read32(kZero);
+    const uint32_t zero = Memory::Read32(Globals::kFloatZero);
 
     for (uint32_t k = 0; k < 3; ++k)
         Memory::Write32(offset + 4 * k, zero);
@@ -230,7 +226,7 @@ static void CameraTargetModePort(CpuContext* ctx) {
     const uint32_t level = Memory::Read8(camera + kDistance);
 
     if (Memory::Read8(plw + kPlwState) == 3) {
-        Memory::Write32(camera + kRow, kRowsSwimming + level * 28);
+        Memory::Write32(camera + kRow, Globals::kCameraRowsSwimming + level * 28);
         Memory::Write8(camera + kRowFlag, 0);
         const uint32_t pitch = F(plw + kPlwPosition + 4) > F(kSurface) && Memory::Read8(plw + kPlwSurfaced) != 0 ? 0xF000 : 0;
         Memory::Write32(camera + kPitch, pitch);
@@ -238,7 +234,7 @@ static void CameraTargetModePort(CpuContext* ctx) {
     } else if (Memory::Read8(plw + kPlwState) == 1 && level == 2) {
         Memory::Write32(camera + kRow, kRowRidingMid);
     } else {
-        Memory::Write32(camera + kRow, kRows + level * 28);
+        Memory::Write32(camera + kRow, Globals::kCameraRows + level * 28);
     }
 
     // The eye behind the player at the row's height and distance, the
@@ -277,7 +273,7 @@ static void CameraUnderwaterPort(CpuContext* ctx) {
 
         if (Memory::Read16(camera + 0x4F4) & 7) {
             game.Call<CameraPosition>({frame[8]});
-            under = F(frame[8] + 4) < F(kZero);
+            under = F(frame[8] + 4) < Globals::FloatZero();
         }
     }
 

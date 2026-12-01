@@ -1,4 +1,5 @@
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "fatal.h"
 #include "ios_host.h"
 #include "disc_image.h"
@@ -2014,16 +2015,14 @@ enum : uint32_t {
     QuestResetTimeBase = 0x803A91F0,
 };
 
-constexpr uint32_t kWaiting = 0x8065B2D0;   // u8: inside WaitDvd
-constexpr uint32_t kErrorSeen = 0x8065B2D1; // u8: the drive reported a fatal error
-constexpr uint32_t kWait = 0x806D6D40;      // s32 +4 error screen kind (-1 none), u8 +9 dimming, u8 +11 outer kWaiting
+constexpr uint32_t kWait = 0x806D6D40;      // s32 +4 error screen kind (-1 none), u8 +9 dimming, u8 +11 the outer call's system_w waiting flag
 constexpr int32_t kDriveStatus = -0x4688;   // r13: s32 DVDGetDriveStatus at the last retrace
 constexpr int32_t kPowerPressed = -0x467A;  // r13: u8
 constexpr int32_t kResetPressed = -0x467B;  // r13: u8
 
 void WaitDvd(GuestCall& game, uint32_t block, uint32_t sda) {
-    Memory::Write8(kWait + 11, Memory::Read8(kWaiting) != 0);
-    Memory::Write8(kWaiting, 1);
+    Memory::Write8(kWait + 11, Globals::System().waiting != 0);
+    Globals::System().waiting = 1;
     int32_t status;
 
     do {
@@ -2038,7 +2037,7 @@ void WaitDvd(GuestCall& game, uint32_t block, uint32_t sda) {
         switch (status) {
         case -1: // fatal error
             screen = 3;
-            Memory::Write8(kErrorSeen, 1);
+            Globals::System().errorSeen = 1;
             break;
         case 4: // no disc
             screen = 0;
@@ -2095,7 +2094,7 @@ void WaitDvd(GuestCall& game, uint32_t block, uint32_t sda) {
     game.Call<SetMasterVolume>({0x8000});
     game.Call<SeResume>();
     game.Call<StreamResume>();
-    Memory::Write8(kWaiting, Memory::Read8(kWait + 11));
+    Globals::System().waiting = Memory::Read8(kWait + 11);
 
     if (int32_t(Memory::Read32(kWait + 4)) != -1) {
         game.Call<VIEnableDimming>({Memory::Read8(kWait + 9)});

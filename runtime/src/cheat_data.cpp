@@ -10,6 +10,7 @@
 // +0xC0 held, +0xC4 pressed and +0xC8 the left stick's directions, all with
 // the Classic bits.
 #include "cheats.h"
+#include "guest_globals.h"
 
 #include "game_step.h"
 #include "step_counter.h"
@@ -121,12 +122,11 @@ constexpr uint32_t kPlayerX = 0x3C; // PLW f32 position, z at +8
 
 // Data outside the work areas.
 enum : uint32_t {
-    kGallery = kSystem + 0x888,  // u8[8] unlocked movies
-    kPlaySeconds = kSystem + 0x890, // u32 (PlayTimeTick 0x800D2F80)
+    kGallery = Globals::kSystem + 0x888,  // u8[8] unlocked movies
+    kPlaySeconds = Globals::kSystem + 0x890, // u32 (PlayTimeTick 0x800D2F80)
     kMapOption = 0x8065B51E,     // u8 game option 14 (options at 0x8065B510)
     kHudState = 0x806C0280,      // u16 menu state (the code's 286BDE01: the
                                  //   address's low bit is the if's endif)
-    kMusicVolume = 0x80796E80,   // f32 (sound code at 0x800E4800)
     kEnemySpeed = 0x80799110,    // f32 1.0: enemy motion rate (0x80125xxx)
     kLanceChargeRate = 0x8079D874, // f32 1.2
     kRightStickDirs = 0x8065B7D0 + 0xEC, // Psw channel 0
@@ -601,7 +601,7 @@ void StepSaveData() {
     }
 
     if (On(Id::TurnItUpTo11))
-        Memory::Write32(kMusicVolume, 0x40112244);
+        Globals::StreamGain() = 0x40112244;
 
     if (On(Id::MapOnHud))
         Memory::Write8(kMapOption, Memory::Read16(kHudState) == 0x3C04 ? 1 : 0);
@@ -712,8 +712,6 @@ namespace {
 // weapons' from kind 7 (36 bytes an entry; 12 the bowgun barrels). Each
 // kind's count is at 0x80570E80; entry 0 is empty. The US codes wrote the
 // tables where the US disc loads them, 0x40 lower.
-constexpr uint32_t kEquipment = 0x806ADC90;
-constexpr uint32_t kEquipmentCounts = 0x80570E80;
 constexpr uint32_t kArmorEntry = 24, kWeaponEntry = 36;
 constexpr uint32_t kBarrels = 12;
 
@@ -728,7 +726,7 @@ bool InRam(uint32_t address) {
 
 // An equipment kind's table, 0 before the data is loaded.
 uint32_t EquipmentTable(uint32_t kind) {
-    const uint32_t list = Memory::Read32(kEquipment + (kind < 7 ? 0 : 16));
+    const uint32_t list = Memory::Read32(Globals::kEquipmentData + (kind < 7 ? 0 : 16));
 
     if (!InRam(list))
         return 0;
@@ -739,7 +737,7 @@ uint32_t EquipmentTable(uint32_t kind) {
 
 // The most a kind has is 141 (helms).
 uint32_t EquipmentCount(uint32_t kind) {
-    const uint32_t count = Memory::Read32(kEquipmentCounts + 4 * (kind - 1));
+    const uint32_t count = Memory::Read32(Globals::kEquipmentCounts + 4 * (kind - 1));
     return count <= 160 ? count : 0;
 }
 

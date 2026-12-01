@@ -34,6 +34,7 @@
 // (the phase is read after the counter), so only a port can test it in ticks. (The countdowns of
 // 0x80133B64 and 0x80133920 were still counting steps before these ports.)
 #include "cheats.h"
+#include "guest_globals.h"
 #include "game_step.h"
 #include "guest_call.h"
 #include "memory.h"
@@ -92,7 +93,6 @@ void CycleAndCountdown(CpuContext* ctx) {
         S16(self + 0x338, std::max(countdown - int32_t(GameStep::Ticks()), 0));
 }
 
-constexpr uint32_t kSystem = 0x8065AA60; // system_w (its address is in r4 at some calls)
 constexpr uint32_t CopyVec = 0x80041EA4; // (dst, src)
 
 void SlowCheckWhileCounting(CpuContext* ctx) {
@@ -104,7 +104,7 @@ void SlowCheckWhileCounting(CpuContext* ctx) {
         return;
 
     if (StepCounter::Every(32))
-        game.Call<0x80133A24>({self, kSystem});
+        game.Call<0x80133A24>({self, Globals::kSystem});
     // Felvine lasts forever (cheats.h): the countdown's store dropped.
     if (Cheats::On(Cheats::Id::FelvineForever))
         return;
@@ -125,7 +125,7 @@ void CheckWhileCounting(CpuContext* ctx) {
         S16(self + 0x812, std::max(countdown - int32_t(GameStep::Ticks()), 0));
 
         if (StepCounter::Every(32, 8))
-            game.Call<0x80133874>({self, kSystem});
+            game.Call<0x80133874>({self, Globals::kSystem});
     }
 
     if (S16(self + 0x812) <= 0)

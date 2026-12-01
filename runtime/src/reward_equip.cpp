@@ -24,6 +24,7 @@
 // the taken item's flash) count ticks of game time, as the steps did at
 // 30 Hz.
 #include "ran_suu.h"
+#include "guest_globals.h"
 #include "game_step.h"
 #include "port_check.h"
 #include "abi_bridge.h"
@@ -97,17 +98,11 @@ constexpr uint32_t kRandom = 1; // the reward equipment's ran_suu stream
 // pad byte.
 constexpr uint32_t kTalismanTables = 0x805C6E08;
 
-// Skill groups 0..2: u16 skill trees ending at 0xFFFF.
-constexpr uint32_t kSkillGroups = 0x805C6B88;
-
 // Shard tables 0..1 (Rustshard, Ancient Shard): rows of 4 bytes, a weight
 // (s8; ends at 0 or less), the equipment kind and the u16 id.
 constexpr uint32_t kShardTables = 0x80794618;
 
-constexpr uint32_t kResultWork = 0x8066C668; // get_qResult_work
-constexpr uint32_t kResultEquip = kResultWork + 0x304;
-constexpr uint32_t kUserData = 0x8065B3BC;      // system_w+0x95C: the user data
-constexpr uint32_t kUserDataCache = 0x80796D40; // r13-0x45A0: get_userdata's copy
+constexpr uint32_t kResultEquip = Globals::kQuestResult + 0x304;
 constexpr uint32_t kItemTable = 0x806AED38;     // GetItemData's table: 20 bytes an item
 constexpr uint32_t kItems = 747;
 
@@ -182,7 +177,7 @@ uint32_t PickRow(uint32_t table, uint32_t stride) {
 // TalismanSkillPick (0x8027F6D8): a skill of the group; one that is not
 // `other` when the group holds it.
 uint32_t PickSkill(uint32_t group, int16_t other) {
-    const uint32_t skills = Read32(kSkillGroups + 4 * (group & 0xFF));
+    const uint32_t skills = Read32(Globals::kSkillGroups + 4 * (group & 0xFF));
     uint32_t count = 0;
     uint32_t at = 0xFFFF;
 
@@ -322,9 +317,9 @@ uint32_t Skills(uint32_t record, uint32_t skills, uint32_t points) {
 
 // get_userdata (0x8004D184, inlined by the translator).
 uint32_t UserData() {
-    const uint32_t user = Read32(kUserData);
+    const uint32_t user = Globals::System().character;
 
-    Memory::Write32(kUserDataCache, user);
+    Globals::UserData() = user;
     return user;
 }
 
@@ -463,8 +458,8 @@ void TakeItem(CpuContext* cpu, uint32_t work, uint32_t list) {
         return;
     }
 
-    const uint32_t slots = game.Call<ItemBoxSlots>({Read32(kUserDataCache)}) & 0xFFFF;
-    int32_t room = int32_t(game.Call<ItemBoxRoom>({item, Read32(kUserDataCache) + 0x180, slots}));
+    const uint32_t slots = game.Call<ItemBoxSlots>({Globals::UserData()}) & 0xFFFF;
+    int32_t room = int32_t(game.Call<ItemBoxRoom>({item, Globals::UserData() + 0x180, slots}));
 
     if (room <= 0) {
         Se(game, 2);

@@ -14,6 +14,7 @@
 // The codes' two-hunter check (u16 0x9014AE80, the first hunter's +0x340
 // 0x0101) keeps the game's values with two hunters, as in cheat_hunter.cpp.
 #include "cheats.h"
+#include "guest_globals.h"
 
 #include "abi_bridge.h"
 #include "nw4r_math.h"
@@ -31,20 +32,19 @@ using Cheats::Toggled;
 
 // The guest's sda2 constants (r2 + offset), which the translated code loads
 // as it runs.
-constexpr uint32_t kR2 = 0x8079FF60;
 
 float Constant(int32_t offset) {
-    return Memory::ReadFloat32(kR2 + offset);
+    return Memory::ReadFloat32(Globals::kR2 + offset);
 }
 
 void SetConstant(int32_t offset, float value) {
-    Memory::WriteFloat32(kR2 + offset, value);
+    Memory::WriteFloat32(Globals::kR2 + offset, value);
 }
 
 // A constant at `value` for the length of one call (when `on`).
 class ConstantSwap {
 public:
-    ConstantSwap(int32_t offset, float value, bool on) : address_(kR2 + offset), saved_(Memory::Read32(kR2 + offset)), on_(on) {
+    ConstantSwap(int32_t offset, float value, bool on) : address_(Globals::kR2 + offset), saved_(Memory::Read32(Globals::kR2 + offset)), on_(on) {
         if (on_)
             Memory::WriteFloat32(address_, value);
     }

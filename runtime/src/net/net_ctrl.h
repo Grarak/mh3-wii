@@ -4,14 +4,13 @@
 #pragma once
 
 #include "memory.h"
+#include "guest_globals.h"
 
 #include <cstdint>
 
 namespace NetCtrl {
 
 enum : uint32_t {
-    kWorkPointer = 0x807972A8, // net_ctrl_wk (r13 - 0x4038)
-    kManagers = 0x80797190,    // r13 - 0x4150: +0 the circle manager, +0xC the layer manager
 };
 
 // net_ctrl_wk.
@@ -81,11 +80,11 @@ enum : uint32_t {
 };
 
 inline uint32_t Work() {
-    return Memory::Read32(kWorkPointer);
+    return Globals::NetState();
 }
 
 inline uint32_t Manager(uint32_t slot) {
-    const uint32_t managers = Memory::Read32(kManagers);
+    const uint32_t managers = Globals::NetLayers();
     return managers ? Memory::Read32(managers + slot) : 0;
 }
 

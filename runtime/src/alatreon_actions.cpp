@@ -27,6 +27,7 @@
 // (MH3_PORT_CHECK=AlatreonIntro,AlatreonMeteors MH3_VARIABLE_STEP=0, quest
 // 19001).
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "enemy_work.h"
 #include "game_step.h"
 #include "guest_call.h"
@@ -72,7 +73,6 @@ enum : uint32_t {
 
 constexpr uint32_t kSpots = 0x805EC570; // Vec[6]: the shells' spots around the monster
 
-constexpr uint32_t kShellTable = 0x80797020; // shell_set_func_ptr: the shell functions' table
 constexpr uint32_t kShellSlot = 0x8C;        // (work, 0, VEC3* at, 60; f1 scale)
 
 // The keyframe tables of the demo poses.
@@ -113,7 +113,7 @@ void AlatreonIntroPort(CpuContext* ctx) {
 
     const auto shell = [&](float x, float z) {
         setVec(shellAt, x, 0.0f, z);
-        const uint32_t fn = Memory::Read32(Memory::Read32(kShellTable) + kShellSlot);
+        const uint32_t fn = Memory::Read32(Globals::ShellTable() + kShellSlot);
         game(fn, {work, 0, shellAt, 60}, {1.0f});
     };
 
@@ -281,7 +281,7 @@ void AlatreonMeteorsPort(CpuContext* ctx) {
         game.Call<RotateY>({spot, Memory::Read32(work + kYaw)});
         game.Call<Vec3Add>({sum, work + kPosition, spot});
         game.Call<Vec3Copy>({shellAt, sum});
-        const uint32_t fn = Memory::Read32(Memory::Read32(kShellTable) + kShellSlot);
+        const uint32_t fn = Memory::Read32(Globals::ShellTable() + kShellSlot);
         game(fn, {work, 1, shellAt, 60}, {1.0f});
     };
 

@@ -19,6 +19,7 @@
 //   MH3 stall: <actor> ...      when one of them did not change for 30 ticks;
 //   MH3 stall: ... ends         with the game time and frames it lasted.
 #include "stall_watch.h"
+#include "guest_globals.h"
 
 #ifdef MH3_DEVELOPMENT
 #include "cheats.h"
@@ -34,12 +35,7 @@
 
 namespace {
 
-constexpr uint32_t kSystemPause = 0x8065AA90; // u8: 0x80046F70 returns it, the field skips its moves
-constexpr uint32_t kOtherPause = 0x8065AA65;  // u8: native_scene_feedback.cpp's second pause test
-constexpr uint32_t kDemoState = 0x806D4FA0;   // u8 (event_demo.cpp), +2 the demo
 constexpr uint32_t kEventState = 0x806C13A0;  // u8: the tutorial panel's state (0x8033A1C4)
-constexpr uint32_t kBaseRate = 0x80793628;    // f32 nw4r::g3d::FrameCtrl::smBaseUpdateRate
-constexpr uint32_t kAreaNo = 0x806BB806;      // u8: get_now_areano
 
 // The motion state mhchar_motion.cpp's fields are relative to, the object the
 // MHchar update (0x800E078C) is given: 4 bytes into the hunter's MHchar
@@ -110,8 +106,8 @@ std::string Describe(uint32_t index, uint32_t work) {
 
 void PrintGlobals(const char* what) {
     std::fprintf(stderr, "MH3 stall: %s at game %.2f s frame %llu: system pause %u/%u demo state %u id %u event %u area %u base rate %.3f step %.3f\n", what, GameStep::Elapsed() / 30.0,
-                 (unsigned long long)frames, Memory::Read8(kSystemPause), Memory::Read8(kOtherPause), Memory::Read8(kDemoState), Memory::Read8(kDemoState + 2), Memory::Read8(kEventState),
-                 Memory::Read8(kAreaNo), Memory::ReadFloat32(kBaseRate), GameStep::Scale());
+                 (unsigned long long)frames, unsigned(Globals::System().systemPause), unsigned(Globals::System().resetting), unsigned(Globals::DemoState()), Memory::Read8(Globals::kDemoState + 2), Memory::Read8(kEventState),
+                 unsigned(Globals::AreaNo()), double(Globals::AnimationBaseRate()), GameStep::Scale());
 }
 
 } // namespace

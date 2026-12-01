@@ -41,6 +41,7 @@
 //   0x800EF2D4 NpcDanceLoad(kamen, dance1, dance2): the NPCs' dance and mask
 //              files (16/whd, 16/tsb)
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "port_check.h"
 #include "quest_work.h"
@@ -64,16 +65,12 @@ using MemoryInline::FlatWrite32;
 using MemoryInline::FlatWrite8;
 using QuestWork::Work;
 
-constexpr uint32_t kSystem = 0x8065AA60;   // system_w
-constexpr uint32_t kPlayMode = kSystem + 37; // PlayMode_ck, inlined
-constexpr uint32_t kQuestPick = 0x8065B534; // lb_param_w: u16 the quest picked
-constexpr uint32_t kLists = 0x805F7E60, kMapKeys = 0x805F8058, kMapIds = 0x805F8074;
+constexpr uint32_t kMapIds = 0x805F8074;
 constexpr uint32_t kFreeRoam = 0x805F5740;
 constexpr uint32_t kModeByHunted = 0x80795B30; // r13 - 0x57B0
 constexpr uint32_t kIntruderKinds = 0x80795B24; // r13 - 0x57BC
 constexpr uint32_t kCallPicker = 0x806CE894;    // the Qurupeco's call: (chances, extra slot, quest work) -> 1
 constexpr uint32_t kNpcWork = 0x80796EEC;      // r13 - 0x43F4
-constexpr uint32_t kFrameRate = 0x8065B4D0;
 constexpr uint32_t kSixty = 0x8079E938; // r2 - 0x1628
 
 enum : uint32_t {
@@ -110,7 +107,6 @@ enum : uint32_t {
 // The quest entry's fields.
 enum : uint32_t {
     kEntryFlags = 0x310,
-    kSlotBytes = 8,
 };
 
 uint32_t QuestEntryOfWork() {
@@ -139,7 +135,7 @@ void QuestLoad(GuestCall& game, uint32_t id) {
     QuestEntryCopy(FlatRead32(work + QuestWork::kEntry), entry);
     FlatWrite16(work + 0x10, FlatRead16(entry + 0x2C));
     FlatWrite8(work + 0x14, FlatRead8(entry + 0x314));
-    const float perMinute = Memory::ReadFloat32(kSixty) * Memory::ReadFloat32(kFrameRate);
+    const float perMinute = Memory::ReadFloat32(kSixty) * Globals::System().frameRate;
     const float minutes = float(int16_t(FlatRead16(entry + 0x13A)));
     FlatWrite32(work + 0x1C, uint32_t(Fctiwz(minutes * perMinute)));
     FlatWrite32(work + 0x24, uint32_t(Fctiwz(minutes * perMinute)));
@@ -284,13 +280,13 @@ void QuestSetup(GuestCall& game) {
     if (!field)
         return;
 
-    const uint32_t pick = FlatRead16(kQuestPick);
+    const uint32_t pick = FlatRead16(Globals::kDeparture);
     const bool picked = pick != 0;
 
     if (picked) {
         if (pick < 60000) {
-            const uint32_t size = game.Call<QuestEntrySize>({FlatRead16(kQuestPick)}) & 0xFFFF;
-            const uint32_t from = game.Call<QuestEntryOf>({FlatRead16(kQuestPick)});
+            const uint32_t size = game.Call<QuestEntrySize>({FlatRead16(Globals::kDeparture)}) & 0xFFFF;
+            const uint32_t from = game.Call<QuestEntryOf>({FlatRead16(Globals::kDeparture)});
             game.Call<Memcpy>({QuestEntryOfWork(), from, size});
         } else {
             game.Call<QuestEntryCustom>({QuestEntryOfWork()});
@@ -302,9 +298,9 @@ void QuestSetup(GuestCall& game) {
         game.Call<Memset>({Work() + QuestWork::kExtraSlot, 0, 24});
     }
 
-    FlatWrite8(field + 0x22D4, FlatRead8(kQuestPick + 8));
-    FlatWrite8(field + 0x22D5, FlatRead8(kQuestPick + 41));
-    FlatWrite8(field + 0x22D6, FlatRead8(kQuestPick + 42));
+    FlatWrite8(field + 0x22D4, FlatRead8(Globals::kDeparture + 8));
+    FlatWrite8(field + 0x22D5, FlatRead8(Globals::kDeparture + 41));
+    FlatWrite8(field + 0x22D6, FlatRead8(Globals::kDeparture + 42));
 
     if (const uint32_t dance = FlatRead8(field + 0x22D4); dance & 0x80)
         game.Call<0x800EF2D4>({dance & 0x7F, FlatRead8(field + 0x22D5), FlatRead8(field + 0x22D6)});
@@ -312,7 +308,7 @@ void QuestSetup(GuestCall& game) {
     if (!picked) {
         if (!Work()) {
             FlatWrite8(field + 0xED, uint8_t(FlatRead32(field + 0x120)));
-            FlatWrite8(field + 0xE9, FlatRead8(kMapKeys + FlatRead32(field + 0x120) * 2));
+            FlatWrite8(field + 0xE9, FlatRead8(Globals::kMapKeys + FlatRead32(field + 0x120) * 2));
         } else {
             FlatWrite16(Work() + 0x10, uint16_t(FlatRead32(field + 0x120)));
         }
@@ -336,28 +332,28 @@ void QuestSetup(GuestCall& game) {
     }
 
     FlatWrite32(Work() + QuestWork::kQuestActive, 1);
-    FlatWrite32(field + 0x120, FlatRead16(kQuestPick));
+    FlatWrite32(field + 0x120, FlatRead16(Globals::kDeparture));
     game.Call<0x803A88F0>({FlatRead32(field + 0x120)});
     game.Call<SetQuestMonsters>();
 
     // The map: the flags' 0x30000 pick a variant of the entry's map.
     {
         const uint32_t entry = QuestEntryOfWork();
-        const uint32_t keys = kMapKeys + FlatRead8(entry + 0x8B) * 2;
+        const uint32_t keys = Globals::kMapKeys + FlatRead8(entry + 0x8B) * 2;
         const uint32_t variant = FlatRead32(entry + kEntryFlags) & 0x30000;
 
         if (variant == 0x30000) {
-            FlatWrite8(field + 0xED, FlatRead8(keys + FlatRead8(kQuestPick + 9)));
+            FlatWrite8(field + 0xED, FlatRead8(keys + FlatRead8(Globals::kDeparture + 9)));
         } else if (variant == 0x20000) {
             FlatWrite8(field + 0xED, FlatRead8(keys + 1));
-            FlatWrite8(kQuestPick + 9, 1);
+            FlatWrite8(Globals::kDeparture + 9, 1);
         } else {
             FlatWrite8(field + 0xED, FlatRead8(keys));
-            FlatWrite8(kQuestPick + 9, 0);
+            FlatWrite8(Globals::kDeparture + 9, 0);
         }
     }
 
-    FlatWrite8(field + 0x22D8, FlatRead8(kQuestPick + 9));
+    FlatWrite8(field + 0x22D8, FlatRead8(Globals::kDeparture + 9));
     FlatWrite8(Work() + QuestWork::kExtraOn, 0);
 
     if (game.Call<QurupecoAlone>() == 1) {
@@ -470,7 +466,7 @@ void QuestLoadMonsters(GuestCall& game) {
     if (!field)
         return;
 
-    const uint8_t mode = FlatRead8(kPlayMode);
+    const uint8_t mode = Globals::System().playMode;
 
     if (!Work() || !FlatRead32(Work() + QuestWork::kQuestActive))
         return;
@@ -510,7 +506,7 @@ void QuestLoadMonsters(GuestCall& game) {
     game.Call<AreaGatherSetup>({field, FlatRead8(kMapIds + FlatRead8(field + 0xE9)), FlatRead8(field + 0xEA)});
 
     if (mode == 6)
-        FlatWrite8(kPlayMode, 3); // PlayMode_set(3), inlined
+        Globals::System().playMode = 3; // PlayMode_set(3), inlined
 }
 
 // A placed monster's tables in the field work (+0x2274 + 16n, +0x225C + 4n).
@@ -588,7 +584,7 @@ void QuestPlaceMonsters(GuestCall& game, uint32_t desc, uint32_t key, uint32_t f
     if (!extra || Placed() > 1)
         return;
 
-    uint32_t list = FlatRead32(kLists + extra * 4);
+    uint32_t list = FlatRead32(Globals::kMonsterLists + extra * 4);
 
     if (!list)
         return;
@@ -804,7 +800,7 @@ void FieldOnlineLoad(GuestCall& game, uint32_t field) {
 
         game.Call<0x802682C4>({0xFFFFFFFF}); // player_move_start
 
-        if (FlatRead8(kPlayMode) == 3 || FlatRead8(kPlayMode) == 6)
+        if (Globals::System().playMode == 3 || Globals::System().playMode == 6)
             game.Call<0x803AF518>(); // QuestMapSetup
         else
             FlatWrite8(field + 0xFA, 2);

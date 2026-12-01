@@ -16,6 +16,7 @@
 // long; a clock deadline instead lets late frames run back to back until the
 // game catches up (capped, so a long stall doesn't cause a burst of frames).
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "controller_host.h"
 #ifdef MH3_DEVELOPMENT
 #include "dev_options.h"
@@ -289,13 +290,12 @@ extern "C" void MH3_FramePacer(CpuContext* ctx) {
     static const TraceFlag traceInput("input");
 
     if (traceInput) {
-        constexpr uint32_t kPad = 0x8065B7D0;    // Psw, channel 0 (0x350 bytes a channel)
         constexpr uint32_t kCamera = 0x806BDC60; // field camera work
         static int64_t lastTick = -1;
         static uint32_t steps = 0, padRepeats = 0, keyRepeats = 0;
         ++steps;
-        padRepeats += Memory::Read16(kPad + 0xF8) != 0;  // Classic repeat buttons (0x8065B8C8)
-        keyRepeats += Memory::Read16(kPad + 0x2D4) != 0; // game key repeat (0x8065BAA4)
+        padRepeats += Memory::Read16(Globals::kPsw + 0xF8) != 0;  // Classic repeat buttons (0x8065B8C8)
+        keyRepeats += Memory::Read16(Globals::kPsw + 0x2D4) != 0; // game key repeat (0x8065BAA4)
         const int64_t tick = int64_t(GameStep::Elapsed());
 
         if (tick != lastTick) {
@@ -309,8 +309,8 @@ extern "C" void MH3_FramePacer(CpuContext* ctx) {
             std::fprintf(stderr,
                          "MH3 input: game %.3f s %.3f stick %d %d %d %d keys %04x camera yaw %u -> %u pitch %d -> %d player %.2f %.2f %.2f facing %u steps %u repeats %u %u "
                          "commands %08x stick-camera %u ramp %d distance %u state %u action %u.%u.%u motion %u frame %.2f weapon %u\n",
-                         GameStep::Elapsed(), GameStep::Scale(), int16_t(Memory::Read16(kPad + 0x8E)), int16_t(Memory::Read16(kPad + 0x90)), int16_t(Memory::Read16(kPad + 0x92)),
-                         int16_t(Memory::Read16(kPad + 0x94)), Memory::Read16(kPad + 0x2C0), Memory::Read32(kCamera + 0x70) & 0xFFFF, Memory::Read32(kCamera + 0x68) & 0xFFFF,
+                         GameStep::Elapsed(), GameStep::Scale(), int16_t(Memory::Read16(Globals::kPsw + 0x8E)), int16_t(Memory::Read16(Globals::kPsw + 0x90)), int16_t(Memory::Read16(Globals::kPsw + 0x92)),
+                         int16_t(Memory::Read16(Globals::kPsw + 0x94)), Memory::Read16(Globals::kPsw + 0x2C0), Memory::Read32(kCamera + 0x70) & 0xFFFF, Memory::Read32(kCamera + 0x68) & 0xFFFF,
                          int16_t(Memory::Read32(kCamera + 0x6C)), int16_t(Memory::Read32(kCamera + 0x64)), player ? Memory::ReadFloat32(plw + 0x3C) : 0.0f, player ? Memory::ReadFloat32(plw + 0x40) : 0.0f,
                          player ? Memory::ReadFloat32(plw + 0x44) : 0.0f, player ? Memory::Read32(plw + 0x58) & 0xFFFF : 0, steps, padRepeats, keyRepeats,
                          player ? Memory::Read32(plw + 0xDC) : 0, player ? Memory::Read8(plw + 0x5C5) : 0, int8_t(Memory::Read8(kCamera + 0xA1)), Memory::Read8(kCamera + 0x7C),

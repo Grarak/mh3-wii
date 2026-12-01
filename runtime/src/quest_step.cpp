@@ -29,6 +29,7 @@
 //              timed flag's clock ran out: its files, its slot copied from
 //              the entry, a live spawn
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "port_check.h"
 #include "ppc_runtime.h"
@@ -53,14 +54,9 @@ using MemoryInline::FlatWrite8;
 using QuestWork::Online;
 using QuestWork::Work;
 
-constexpr uint32_t kFrameRate = 0x8065B4D0;
-constexpr uint32_t kMagic = 0x8079E9E8;      // f64 2^52 + 2^31 (r2 - 0x1578)
-constexpr uint32_t kSixty = 0x8079E9E4;      // f32 60 (r2 - 0x157C)
 constexpr uint32_t kTimedMinutes = 0x8079EA08; // f32 5 (r2 - 0x1558)
 constexpr uint32_t kExtraMinutes = 0x8079EA0C; // f32 3 (r2 - 0x1554)
-constexpr uint32_t kLists = 0x805F7E60, kMapKinds = 0x805CF500, kTimeMessages = 0x805F8084;
-constexpr uint32_t kNowMap = 0x806BB805;  // get_now_mapno, inlined
-constexpr uint32_t kMyPlayer = 0x8065AA87; // MyPlayerIndex, inlined
+constexpr uint32_t kTimeMessages = 0x805F8084;
 constexpr uint32_t kIntruderPicker = 0x806CE890; // (kind byte, index, quest work) -> 1 to send one
 
 enum : uint32_t {
@@ -92,14 +88,14 @@ double Float(uint32_t value) {
 
 // MapKind(get_now_mapno()), inlined (0x802B06CC).
 uint32_t MapKindNow() {
-    const uint32_t map = FlatRead8(kNowMap);
-    const uint32_t kind = FlatRead8(kMapKinds + map);
+    const uint32_t map = Globals::MapNo();
+    const uint32_t kind = FlatRead8(Globals::kMapKinds + map);
     return kind == 0xFF ? map : kind;
 }
 
 // The spawn list entry of `monster` for the current map, 0 for none.
 uint32_t SpawnListEntry(uint32_t monster) {
-    uint32_t entry = FlatRead32(kLists + monster * 4);
+    uint32_t entry = FlatRead32(Globals::kMonsterLists + monster * 4);
 
     if (!entry)
         return 0;
@@ -115,7 +111,7 @@ uint32_t SpawnListEntry(uint32_t monster) {
 // float, minutes * 60 * fps).
 bool FramesReached(uint32_t work, uint32_t minutes) {
     const float frames = float(int32_t(FlatRead32(work + QuestWork::kSpawnFrames)));
-    const float perMinute = Memory::ReadFloat32(kSixty) * Memory::ReadFloat32(kFrameRate);
+    const float perMinute = Globals::FloatSixty() * Globals::System().frameRate;
     return !(frames < Memory::ReadFloat32(minutes) * perMinute);
 }
 
@@ -341,7 +337,7 @@ void QuestExtraSpawn(GuestCall& game, uint32_t sp) {
         game.Call<VecInit>({desc});
         const uint32_t n = game.Call<ExtraFlag>({0}) == 1 ? 3 : FlatRead8(work + QuestWork::kWaiting) + 3;
         const uint32_t slot = work + n * 8 + QuestWork::kSlots;
-        const uint32_t entry = FlatRead32(kLists + FlatRead8(slot) * 4) ? SpawnListEntry(FlatRead8(slot)) : 0;
+        const uint32_t entry = FlatRead32(Globals::kMonsterLists + FlatRead8(slot) * 4) ? SpawnListEntry(FlatRead8(slot)) : 0;
 
         if (!entry)
             break;
@@ -440,7 +436,7 @@ void QuestMarathonSpawn(GuestCall& game, uint32_t sp, uint32_t field) {
         const uint32_t copy = slotOf();
         game.Call<VecInit>({desc});
 
-        if (!FlatRead32(kLists + FlatRead8(copy + QuestWork::kSlots) * 4))
+        if (!FlatRead32(Globals::kMonsterLists + FlatRead8(copy + QuestWork::kSlots) * 4))
             break;
 
         const uint32_t entry = SpawnListEntry(FlatRead8(copy + QuestWork::kSlots));
@@ -618,7 +614,7 @@ void QuestDeliveries(GuestCall& game, uint32_t work, uint32_t field) {
             if (!hunters)
                 break;
 
-            const uint32_t hunter = hunters + uint32_t(int32_t(int8_t(FlatRead8(kMyPlayer)))) * 0xB20;
+            const uint32_t hunter = hunters + uint32_t(int32_t(int8_t(Globals::System().myPlayer))) * 0xB20;
             const uint32_t have = game.Call<0x80273218>({hunter, FlatRead16(at() + 0x6A2E)}) & 0xFFFF;
 
             if (have != 0 && !(FlatRead16(at() + 0x6A30) < have)) {
@@ -641,7 +637,7 @@ void QuestDeliveries(GuestCall& game, uint32_t work, uint32_t field) {
     game.Call<0x80143BE8>();
     FlatWrite8(work + 0x6A28, 1);
     FlatWrite8(work + 0x6A2A, uint8_t(FlatRead8(work + 0x6A2A) + 1));
-    game.Call<0x803AEE84>({FlatRead8(kNowMap), FlatRead8(work + 0x6A2A)});
+    game.Call<0x803AEE84>({Globals::MapNo(), FlatRead8(work + 0x6A2A)});
 }
 
 // The quest ended well: the end flags, then the clear (offline) or the
@@ -663,7 +659,7 @@ void QuestRunning(GuestCall& game, uint32_t work, uint32_t field, uint32_t buffe
 
     if (int8_t(FlatRead8(work + 0x6A39)) == 0 && int32_t(FlatRead32(work + 0x1C)) - 10 >= int32_t(FlatRead32(work + 0x24))) {
         const uint32_t format = game.Call<Message>({7});
-        const float perMinute = Memory::ReadFloat32(kSixty) * Memory::ReadFloat32(kFrameRate);
+        const float perMinute = Globals::FloatSixty() * Globals::System().frameRate;
         const int32_t minutes = int32_t(float(int32_t(FlatRead32(work + 0x1C))) / perMinute);
         Format(game, buffer, format, uint32_t(minutes));
         game.Call<ShowMessage>({0, buffer});
@@ -700,7 +696,7 @@ void QuestRunning(GuestCall& game, uint32_t work, uint32_t field, uint32_t buffe
 
     if (!silent && int8_t(FlatRead8(work + 0x6A38)) > 0) {
         const uint32_t minutes = FlatRead32(kTimeMessages + uint32_t(int32_t(int8_t(FlatRead8(work + 0x6A38)))) * 4);
-        const float perMinute = Memory::ReadFloat32(kSixty) * Memory::ReadFloat32(kFrameRate);
+        const float perMinute = Globals::FloatSixty() * Globals::System().frameRate;
 
         if (float(left) <= perMinute * float(int32_t(minutes))) {
             const uint32_t format = game.Call<Message>({6});
@@ -1241,7 +1237,7 @@ void NetSpawn(GuestCall& game, uint32_t session, uint32_t what, uint32_t slot) {
     if (!Online() || game.Call<0x80334AB0>() == 0)
         return;
 
-    const uint32_t me = FlatRead8(kMyPlayer);
+    const uint32_t me = Globals::System().myPlayer;
 
     if ((what & 0xFF) == 1)
         game.Call<0x80337624>({session, me, 9, 1});
@@ -1364,7 +1360,7 @@ void NetSummonedPort(CpuContext* ctx) {
     GuestCall game{ctx};
     const uint32_t message = frame[8];
     FlatWrite8(message, 0);
-    FlatWrite8(message + 1, FlatRead8(kMyPlayer));
+    FlatWrite8(message + 1, Globals::System().myPlayer);
     FlatWrite8(message + 2, 13);
     FlatWrite8(message + 3, 24);
     game.Call<0x804514C8>({message, 4, 13});

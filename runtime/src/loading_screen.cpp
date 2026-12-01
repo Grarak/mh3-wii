@@ -12,6 +12,7 @@
 // frame leaves them part of the way. At the stock 1/30 s step a call is one
 // frame, as the original.
 #include "game_step.h"
+#include "guest_globals.h"
 #include "memory.h"
 #include "native_frame_packet.h"
 #include "port_check.h"
@@ -26,7 +27,6 @@ namespace {
 
 // Loading work (0x806977A0). Per letter i: s16 frame of its hop at +0x64 + 2i,
 // s16 slide at +0x7A + 2i, s16 height at +0x90 + 2i, s32 tilt at +0x08 + 4i.
-constexpr uint32_t kLoading = 0x806977A0;
 enum : uint32_t {
     kPhase = 0x02,   // u8: 0 hop in, 1 hold, 2 hop out, 3 hold
     kLead = 0x03,    // s8: last letter that has started its hop
@@ -38,26 +38,25 @@ enum : uint32_t {
     kHeight = 0x90,
 };
 
-constexpr uint32_t kLanguage = 0x8065AA69; // u8 (System_w +9)
 constexpr int32_t kLetterCounts = -0x7AC0; // r13: u8 letters per language
 constexpr int32_t kHopStep = 8, kTiltStep = 1820;
 constexpr int16_t kHoldFrames = 4;
 constexpr uint32_t kMaxLetters = 11;
 
 int8_t S8(uint32_t o) {
-    return int8_t(Memory::Read8(kLoading + o));
+    return int8_t(Memory::Read8(Globals::kLoading + o));
 }
 
 int16_t S16(uint32_t o) {
-    return int16_t(Memory::Read16(kLoading + o));
+    return int16_t(Memory::Read16(Globals::kLoading + o));
 }
 
 void W8(uint32_t o, int32_t v) {
-    Memory::Write8(kLoading + o, uint8_t(v));
+    Memory::Write8(Globals::kLoading + o, uint8_t(v));
 }
 
 void W16(uint32_t o, int32_t v) {
-    Memory::Write16(kLoading + o, uint16_t(v));
+    Memory::Write16(Globals::kLoading + o, uint16_t(v));
 }
 
 // The letters' pose between frames: height, slide, tilt and hop progress
@@ -80,7 +79,7 @@ struct Animation {
 
     bool Holds() const {
         for (uint32_t i = 0; i < count; ++i)
-            if (S16(kHeight + i * 2) != shownHeight[i] || S16(kSlide + i * 2) != shownSlide[i] || int32_t(Memory::Read32(kLoading + kTilt + i * 4)) != shownTilt[i] ||
+            if (S16(kHeight + i * 2) != shownHeight[i] || S16(kSlide + i * 2) != shownSlide[i] || int32_t(Memory::Read32(Globals::kLoading + kTilt + i * 4)) != shownTilt[i] ||
                 S16(kHop + i * 2) != shownHop[i])
                 return false;
 
@@ -91,7 +90,7 @@ struct Animation {
         for (uint32_t i = 0; i < count; ++i) {
             height[i] = S16(kHeight + i * 2);
             slide[i] = S16(kSlide + i * 2);
-            tilt[i] = int32_t(Memory::Read32(kLoading + kTilt + i * 4));
+            tilt[i] = int32_t(Memory::Read32(Globals::kLoading + kTilt + i * 4));
             hop[i] = S16(kHop + i * 2);
         }
 
@@ -108,7 +107,7 @@ struct Animation {
             shownHop[i] = int32_t(std::floor(hop[i] + 1e-9));
             W16(kHeight + i * 2, shownHeight[i]);
             W16(kSlide + i * 2, shownSlide[i]);
-            Memory::Write32(kLoading + kTilt + i * 4, uint32_t(shownTilt[i]));
+            Memory::Write32(Globals::kLoading + kTilt + i * 4, uint32_t(shownTilt[i]));
             W16(kHop + i * 2, shownHop[i]);
         }
     }
@@ -141,7 +140,7 @@ struct Animation {
         counts = false;
         coming.fill(false);
 
-        switch (Memory::Read8(kLoading + kPhase)) {
+        switch (Memory::Read8(Globals::kLoading + kPhase)) {
         case 0: // hop in, left to right, a letter every other frame
             if ((S16(kCounter) & 1) == 0) {
                 if (S8(kLead) < lastLetter)
@@ -255,7 +254,7 @@ struct Animation {
 Animation animation;
 
 void LoadingLetters(CpuContext* ctx) {
-    const uint32_t letters = Memory::Read8(ctx->gpr[13] + uint32_t(kLetterCounts) + Memory::Read8(kLanguage));
+    const uint32_t letters = Memory::Read8(ctx->gpr[13] + uint32_t(kLetterCounts) + Globals::System().language);
 
     if (letters == 0 || letters > kMaxLetters)
         return;

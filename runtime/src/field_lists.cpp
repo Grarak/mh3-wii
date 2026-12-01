@@ -33,6 +33,7 @@
 //              cheat codes replay it at the steps they skip, which never
 //              happens here.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "memory.h"
 #include "port_check.h"
@@ -62,8 +63,6 @@ float ReadFloat(uint32_t a) {
 void WriteFloat(uint32_t a, float v) {
     MemoryInline::FlatWriteFloat32(a, v);
 }
-
-constexpr uint32_t kEffectObjects = 0x806A4570u;
 
 // Memos of the loops' indirect calls (GuestCall::CallAt, VirtualAt).
 const RawDispatchRecord* effectObjectMemo = nullptr;
@@ -95,9 +94,9 @@ void TraceEffectObjects() {
     static std::map<uint64_t, EffectLives> lives;
     static double lastPrint = 0;
     const double now = GameStep::Elapsed();
-    const uint32_t array = Read32(kEffectObjects + 0x10);
+    const uint32_t array = Read32(Globals::kEffectObjects + 0x10);
 
-    for (int32_t i = 0; i < int32_t(Read32(kEffectObjects + 0xC)); ++i) {
+    for (int32_t i = 0; i < int32_t(Read32(Globals::kEffectObjects + 0xC)); ++i) {
         const uint32_t entry = array + uint32_t(i) * 0x48;
         const bool on = MemoryInline::FlatRead8(entry) != 0;
         const uint32_t callback = on ? Read32(entry + 0x34) : 0;
@@ -147,7 +146,7 @@ void EffectObjectsUpdate(CpuContext* ctx) {
 #endif
     GuestFrame frame(ctx, 0x20);
     GuestCall game{ctx};
-    const uint32_t manager = Read32(kEffectObjects + 4);
+    const uint32_t manager = Read32(Globals::kEffectObjects + 4);
 
     if (!manager)
         return;
@@ -157,10 +156,10 @@ void EffectObjectsUpdate(CpuContext* ctx) {
         TraceEffectObjects();
 #endif
     game.Call<0x800F9608>({manager});
-    MemoryInline::FlatWrite8(kEffectObjects + 0xC40, 0);
+    MemoryInline::FlatWrite8(Globals::kEffectObjects + 0xC40, 0);
 
-    for (int32_t i = 0; i < int32_t(Read32(kEffectObjects + 0xC)); ++i) {
-        const uint32_t entry = Read32(kEffectObjects + 0x10) + uint32_t(i) * 0x48;
+    for (int32_t i = 0; i < int32_t(Read32(Globals::kEffectObjects + 0xC)); ++i) {
+        const uint32_t entry = Read32(Globals::kEffectObjects + 0x10) + uint32_t(i) * 0x48;
 
         if (MemoryInline::FlatRead8(entry))
             game.CallAt(effectObjectMemo, Read32(entry + 0x34), {entry});

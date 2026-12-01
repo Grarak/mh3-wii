@@ -42,6 +42,7 @@
 // length (GameStep::Scale()). At the stock 1/30 s step (one tick) these are
 // the originals.
 #include "cheats.h"
+#include "guest_globals.h"
 #include "player_work.h"
 #include "port_check.h"
 
@@ -66,14 +67,12 @@ enum : uint32_t {
     kMode = 0xB00,        // u8: 3 runs in motion 39 (0x80208B4C); 2 in kind 12 is the special stance
 };
 
-constexpr uint32_t kVillage = 0x806ACFC4;            // village scene work (step_counter.cpp)
-constexpr uint32_t kVillageReady = kVillage + 325;   // u8
-constexpr uint32_t kVillageText13 = kVillage + 303;  // char[]
-constexpr uint32_t kVillageText14 = kVillage + 305;  // char[]
-constexpr uint32_t kVillageAnswer = kVillage + 302;  // s8: 1 yes, < 0 no, 0 waiting
-constexpr uint32_t kVillageAnswer2 = kVillage + 304; // s8: likewise
+constexpr uint32_t kVillageReady = Globals::kLobby + 325;   // u8
+constexpr uint32_t kVillageText13 = Globals::kLobby + 303;  // char[]
+constexpr uint32_t kVillageText14 = Globals::kLobby + 305;  // char[]
+constexpr uint32_t kVillageAnswer = Globals::kLobby + 302;  // s8: 1 yes, < 0 no, 0 waiting
+constexpr uint32_t kVillageAnswer2 = Globals::kLobby + 304; // s8: likewise
 constexpr uint32_t kMotionTable = 0x805B99F0;        // s16[3] {motion, blend, flags} per index
-constexpr uint32_t kSessionFlag = 0x8065B233;        // system_w+0x7D3 (0x800D076C: == 1)
 
 enum : uint32_t {
     SetAction = 0x8020A448,       // (plw, u8, u16 action, u16)
@@ -107,7 +106,7 @@ struct Player : Plw::Player {
     void End() const { game.Call<EndAction>({plw, 0, 4, 0}); }
     // Tells the other players (in a session) text `id` of the village's.
     void Send(uint32_t id, uint32_t text) const {
-        if (Memory::Read8(kSessionFlag) == 1)
+        if (Globals::System().villageVariant == 1)
             game.Call<SendText>({(Index() + id) & 0xFF, text});
     }
 

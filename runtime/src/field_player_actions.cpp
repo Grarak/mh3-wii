@@ -107,6 +107,7 @@
 // same time and cover the same ground at any step length; at the stock 1/30 s
 // step (one tick) these are the originals.
 #include "cheats.h"
+#include "guest_globals.h"
 #include "player_work.h"
 #include "port_check.h"
 
@@ -3897,13 +3898,12 @@ void StickInPort(CpuContext* ctx) {
 // player's action start goes to the others: kind 1 through 0x80334B00, 2
 // 0x80335090, 6 0x803354CC, 7 and 8 0x80335754, 9 0x80335A04, each (plw, me,
 // me + 1, kind, flags). Kind 2's call leaves r7 as it is.
-constexpr uint32_t kMyPlayerIndex = 0x8065AA87; // u8 (MyPlayerIndex 0x800CF3E8)
 
 void SendAction(GuestCall& game, uint32_t sda, uint32_t plw, uint32_t kind, uint32_t flags) {
     if (Memory::Read8(Memory::Read32(sda - 16440) + 17) != 7 || game.Call<OnlineSending>({1}) == 0)
         return;
 
-    const uint32_t me = Memory::Read8(kMyPlayerIndex);
+    const uint32_t me = Globals::System().myPlayer;
 
     if (Memory::Read8(plw + 8) != me)
         return;

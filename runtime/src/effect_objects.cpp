@@ -76,6 +76,7 @@
 // MemoryManagerTmp: 0x08 effect pool, 0x10 emitter, 0x18 manager, 0x20
 // particle; a pool: free list 0x04, used list 0x10.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "fatal.h"
 #include "g3d_native.h"
 #include "game_step.h"
@@ -107,10 +108,8 @@ using MemoryInline::FlatWriteFloat32;
 
 constexpr uint32_t kEffectSystem = 0x806A4574;    // nw4r::ef::EffectSystem*
 constexpr uint32_t kLiveEffectObjects = 0x806A4584; // s32
-constexpr uint32_t kMapNo = 0x806BB805, kAreaNo = 0x806BB806; // u8: get_now_mapno, get_now_areano
 constexpr uint32_t kVillageDeparture = 0x806ACF40;            // VillageDepartureSetting
 constexpr uint32_t kRoot = 0x80796E34;                        // nw4r::g3d::ScnRoot* pRoot
-constexpr uint32_t kQuestFlags = 0x80796D40;                  // the save's quest flags
 
 // The vtables of the classes whose virtual functions the ports call natively.
 constexpr uint32_t kEffectVtable = 0x80592D48, kEmitterVtable = 0x80593368, kManagerVtable = 0x80593CA0,
@@ -1203,7 +1202,7 @@ bool StarQuestFirstStages(GuestCall& game) {
     if (StarQuestGroupCurrent(game, 0))
         return true;
 
-    return StarQuestGroupCurrent(game, 0x14) && FlatRead8(FlatRead32(kQuestFlags) + 0x3E01) == 4;
+    return StarQuestGroupCurrent(game, 0x14) && FlatRead8(Globals::UserData() + 0x3E01) == 4;
 }
 
 // 0x80082C30: the ScnRoot's current camera (+0xF4) as a handle of its
@@ -1329,7 +1328,7 @@ uint32_t StageEffectColor(GuestCall& game, uint32_t area, uint32_t which) {
     if (area == 0xFF)
         return 0xFFFFFFFF;
 
-    const uint32_t stage = game.Call<0x802AE5C8>({FlatRead8(kMapNo)});
+    const uint32_t stage = game.Call<0x802AE5C8>({Globals::MapNo()});
     const uint32_t entry = FlatRead32(FlatRead32(stage + 4) + area * 4);
 
     if (!entry)
@@ -1593,7 +1592,7 @@ void ZoneApplyColor(GuestCall& game, uint32_t object, uint32_t target, uint32_t 
     if (Routed<0x800F9E68>())
         return void(game.Call<0x800F9E68>({object, target, kind, zone, which}));
 
-    const uint32_t stage = StageEffectColor(game, FlatRead8(kAreaNo), which & 0xFF);
+    const uint32_t stage = StageEffectColor(game, Globals::AreaNo(), which & 0xFF);
     const uint32_t color = scratch, read = scratch + 4, position = scratch + 8, copy = scratch + 0x14;
     const float k = FlatReadFloat32(0x80798AB8);
 
@@ -1751,7 +1750,7 @@ void EffectDrawRequest(GuestCall& game, uint32_t object, uint32_t list, uint32_t
 
     const auto drawable = [](uint32_t model) { return model && FlatRead32(model + 0x118) == FlatRead32(FlatRead32(model + 0x10C) + 4); };
 
-    if (FlatRead8(object + 0x44) != FlatRead8(kAreaNo) || !FlatRead8(object + 1)) {
+    if (FlatRead8(object + 0x44) != Globals::AreaNo() || !FlatRead8(object + 1)) {
         if (flags & 2)
             for (int32_t i = 0; i < count; ++i)
                 if (const uint32_t model = FlatRead32(list + 4 * i); drawable(model))
@@ -1816,10 +1815,10 @@ void EffectSpawnerSpawn(CpuContext* cpu, GuestCall& game, uint32_t spawner, uint
     if (Routed<0x800FFD10>())
         return void(game.Call<0x800FFD10>({spawner, index}));
 
-    const uint32_t data = FlatRead32(spawner + 0x38), map = FlatRead8(kMapNo), tables = SpawnTables(map);
+    const uint32_t data = FlatRead32(spawner + 0x38), map = Globals::MapNo(), tables = SpawnTables(map);
     const uint32_t table = tables ? FlatRead32(tables + 4 * FlatRead8(spawner + 0x44)) : 0;
 
-    if (map == 1 && FlatRead8(kAreaNo) == 0xC) {
+    if (map == 1 && Globals::AreaNo() == 0xC) {
         const uint32_t stage = FlatRead8(0x806BD45C + 0xC);
 
         if ((index - 0xD <= 2 && (stage & 0x20)) || (index - 0x10 <= 1 && (stage & 0x10)))
@@ -1866,7 +1865,7 @@ void EffectSpawnerUpdate(CpuContext* cpu, GuestCall& game, uint32_t spawner, con
     if (!FlatRead32(kEffectSystem))
         return;
 
-    if (FlatRead8(spawner + 0x44) != FlatRead8(kAreaNo)) {
+    if (FlatRead8(spawner + 0x44) != Globals::AreaNo()) {
         FlatWrite8(spawner + 5, FlatRead8(spawner + 5) + 1);
         return;
     }
@@ -1874,7 +1873,7 @@ void EffectSpawnerUpdate(CpuContext* cpu, GuestCall& game, uint32_t spawner, con
     if (FlatRead8(spawner + 7) == 1) {
         int32_t first = int32_t(FlatRead32(data)), second = int32_t(FlatRead32(data + 0x7C));
 
-        if (FlatRead8(kMapNo) == 0x16 && StarQuestFirstStages(game)) {
+        if (Globals::MapNo() == 0x16 && StarQuestFirstStages(game)) {
             first -= 3;
             second -= 3;
         }
@@ -2004,7 +2003,7 @@ void EffectObjectUpdate(CpuContext* cpu, GuestCall& game, uint32_t object, const
         FlatWrite8(object + 1, FlatRead8(player + 1));
         FlatWrite8(object + 0x44, FlatRead8(player + 0x16));
 
-        if (FlatRead8(object + 8) == 0xFF || FlatRead8(object + 0x44) != FlatRead8(kAreaNo) || game.Call<0x803C4878>() == 1) // IsEventDemoState4
+        if (FlatRead8(object + 8) == 0xFF || FlatRead8(object + 0x44) != Globals::AreaNo() || game.Call<0x803C4878>() == 1) // IsEventDemoState4
             return;
 
         if (PlMasterCheck(game, player))
@@ -2026,7 +2025,7 @@ void EffectObjectUpdate(CpuContext* cpu, GuestCall& game, uint32_t object, const
         FlatWrite8(object + 1, FlatRead8(monster + 1));
         FlatWrite8(object + 0x44, FlatRead8(monster + 0x1A4));
 
-        if (FlatRead8(object + 8) == 0xFF || FlatRead8(object + 0x44) != FlatRead8(kAreaNo) || game.Call<0x803C4878>() == 1)
+        if (FlatRead8(object + 8) == 0xFF || FlatRead8(object + 0x44) != Globals::AreaNo() || game.Call<0x803C4878>() == 1)
             return;
 
         if (FlatRead8(monster + 0x171) == 1 && (FlatRead16(monster + 0x172) == 0x53 || FlatRead16(monster + 0x172) == 0x55))

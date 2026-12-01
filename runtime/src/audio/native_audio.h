@@ -38,7 +38,6 @@ constexpr uint32_t kSampleRate = 32000;
 // ---------------------------------------------------------------------------
 namespace Guest {
 enum : uint32_t {
-    kAxInitialized = 0x80797388,  // r13-16216
     kCallbackStack = 0x80797390,  // r13-16208, voices dropped for DSP time
     kStackHeads = 0x806F9970,     // AXVPB* [32], priority 0 = free voices
     kStackTails = 0x806F99F0,     // AXVPB* [32]
@@ -70,7 +69,6 @@ enum : uint32_t {
     kDspPbs = 0x80797498,         // r13-15944, DSP PB array (0x140 per voice)
     kItdBuffers = 0x8079749C,     // r13-15940 (0x40 per voice)
     kVpbs = 0x807974A0,           // r13-15936, AXVPB array (0x168 per voice)
-    kVoiceCount = 0x807974A4,     // r13-15932
     kSyncedVoices = 0x807974A8,   // r13-15928
     kDspCycles = 0x807974AC,
     kMaxDspCycles = 0x807974B0,

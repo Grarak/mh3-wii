@@ -58,6 +58,7 @@
 //
 // The village runs 30 steps in its main state before leaving.
 #include "field_jump.h"
+#include "guest_globals.h"
 
 #include "abi_bridge.h"
 #include "guest_call.h"
@@ -74,9 +75,6 @@ extern "C" void func_8021F40C(CpuContext* ctx);
 
 namespace {
 
-constexpr uint32_t kQuestId = 0x8065B238;   // u32: the departing quest
-constexpr uint32_t kDeparture = 0x8065B534; // u16 quest id, +8 u8 Cha-Cha, +9 u8, +11 u8 offline field
-constexpr uint32_t kCharacter = 0x80796D40; // r13 - 0x45A0: the character's save data
 enum : uint32_t {
     VillageSetting = 0x8021F29C, // () -> u8, recorded at departure +9
     FreeRoamQuest = 0x802FB8A4,  // () -> the season's free-roam quest id, 0 if none
@@ -86,12 +84,9 @@ enum : uint32_t {
 };
 
 constexpr uint32_t kFirstCounterQuest = 1000; // free-roam quests are 1..4
-constexpr uint32_t kPlayMode = 0x8065AA85;    // u8
 constexpr uint8_t kPlayModeOnline = 4;
 constexpr uint8_t kPlayModeArena = 2;         // FieldTaskVs
 constexpr uint32_t MoveWork = 0x800CFAF4;       // get_move_work_adrs(u8 kind) -> move work
-constexpr uint32_t kCurrentArea = 0x806BB806;   // u8, get_now_areano
-constexpr uint32_t kMoveWorkTable = 0x8065AB04; // +16: move works by kind
 constexpr uint32_t kPlayerMoveWork = 2;
 enum : uint32_t {
     kPosition = 0x3C
@@ -115,12 +110,9 @@ enum : uint32_t {
     kWorkInPit = 0x136 // u8 per player (two)
 };
 
-constexpr uint32_t kCurrentMap = 0x806BB805; // u8, get_now_mapno
-constexpr uint32_t kMyPlayer = 0x8065AA87;   // u8, what MyPlayerIndex returns
 constexpr uint32_t kPlayerBytes = 0xB20;
 constexpr uint8_t kArenaMap = 9;
 constexpr float kArenaWaitingRoomZ = -10000.0f; // below: the waiting room (0x802B06EC)
-constexpr uint32_t kQuestWork = 0x80797100;     // u32: +0x3C the quest's data, its +0x8B the quest's map
 constexpr uint8_t kWaterArenaMap = 10;          // the quest's map; the field loads map 9, area 1
 
 enum : uint32_t {
@@ -188,10 +180,10 @@ static void VillageTaskPort(CpuContext* ctx) {
 
             // A free-roam quest leaves for the offline field; a quest from the
             // counter through the quest departure (0x8021F40C, play mode 6).
-            Memory::Write8(kDeparture + 11, quest < kFirstCounterQuest ? 1 : 0);
-            Memory::Write8(kDeparture + 9, uint8_t(game.Call<VillageSetting>()));
-            Memory::Write16(kDeparture, uint16_t(quest));
-            Memory::Write32(kQuestId, quest);
+            Memory::Write8(Globals::kDeparture + 11, quest < kFirstCounterQuest ? 1 : 0);
+            Memory::Write8(Globals::kDeparture + 9, uint8_t(game.Call<VillageSetting>()));
+            Memory::Write16(Globals::kDeparture, uint16_t(quest));
+            Globals::System().questId = quest;
 
             // Cha-Cha as the quest counter takes him when it accepts a quest
             // (0x8033C5D4): the character's +0x3E03 (bit 7 along, the rest his
@@ -199,7 +191,7 @@ static void VillageTaskPort(CpuContext* ctx) {
             // --cha-cha sets that byte and his two dances (+0x51A4, +0x51A5)
             // in the character first.
             if (jump.set == QuestCatalog::Set::Village && jump.chaCha >= 0) {
-                const uint32_t character = Memory::Read32(kCharacter);
+                const uint32_t character = Globals::UserData();
                 Memory::Write8(character + 0x3E03, uint8_t(0x80 | jump.chaCha));
                 Memory::Write8(character + 0x51A4, jump.chaChaDances[0]);
                 Memory::Write8(character + 0x51A5, jump.chaChaDances[1]);
@@ -260,12 +252,12 @@ void RequestQuestChaCha(uint8_t mask, uint8_t dance1, uint8_t dance2) {
 
 // The arena's mark of the hunter in the pit, from the hunter's side.
 static void KeepArenaPit() {
-    const uint32_t table = Memory::Read32(kMoveWorkTable);
+    const uint32_t table = Globals::System().moveWorks;
     const uint32_t work = table ? Memory::Read32(table + 16) : 0;
     const uint32_t players = table ? Memory::Read32(table + 16 + kPlayerMoveWork * 4) : 0;
-    const uint32_t index = Memory::Read8(kMyPlayer);
+    const uint32_t index = Globals::System().myPlayer;
 
-    if (!work || !players || index > 1 || Memory::Read8(kCurrentMap) != kArenaMap || uint8_t(Memory::Read8(work + kWorkState) - 2) > 1)
+    if (!work || !players || index > 1 || Globals::MapNo() != kArenaMap || uint8_t(Memory::Read8(work + kWorkState) - 2) > 1)
         return;
 
     const uint32_t plw = players + index * kPlayerBytes;
@@ -288,7 +280,7 @@ void FieldJumpFrame(uint64_t gameFrame) {
         return;
 
     jump.loading |= LoadProgress::Showing();
-    const uint32_t table = Memory::Read32(kMoveWorkTable);
+    const uint32_t table = Globals::System().moveWorks;
     const uint32_t plw = table ? Memory::Read32(table + 16 + kPlayerMoveWork * 4) : 0;
 
     if (!plw || !Memory::Read8(plw) || Memory::ReadFloat32(plw + kPosition) == 0.0f) {
@@ -325,7 +317,7 @@ extern "C" void func_802B2754(CpuContext* ctx);
 
 // An area for messages: the number its map shows and the game's index.
 static std::string AreaText(int area) {
-    return QuestCatalog::AreaName(Memory::Read8(kCurrentMap), area);
+    return QuestCatalog::AreaName(Globals::MapNo(), area);
 }
 
 // The tour's next exit: the current area's exits in turn. An exit that left
@@ -454,10 +446,10 @@ static void LoadQuestFilePort(CpuContext* ctx) {
         return;
     }
 
-    const uint8_t playMode = Memory::Read8(kPlayMode);
-    Memory::Write8(kPlayMode, kPlayModeOnline);
+    const uint8_t playMode = Globals::System().playMode;
+    Globals::System().playMode = kPlayModeOnline;
     func_803AD264(ctx);
-    Memory::Write8(kPlayMode, playMode);
+    Globals::System().playMode = playMode;
 }
 
 extern "C" void MH3_LoadQuestFile(CpuContext* ctx) {
@@ -474,9 +466,9 @@ extern "C" void func_803AF518(CpuContext* ctx);
 static void QuestMapSetupPort(CpuContext* ctx) {
     func_803AF518(ctx);
     const Jump& jump = State();
-    const uint32_t questWork = Memory::Read32(kQuestWork);
+    const uint32_t questWork = Globals::QuestWork();
     const uint32_t quest = questWork ? Memory::Read32(questWork + 0x3C) : 0;
-    const bool water = quest && Memory::Read8(quest + 0x8B) == kWaterArenaMap && Memory::Read8(kPlayMode) != kPlayModeArena;
+    const bool water = quest && Memory::Read8(quest + 0x8B) == kWaterArenaMap && Globals::System().playMode != kPlayModeArena;
     const int area = jump.done && jump.area >= 0 ? jump.area : water ? 1 : -1;
 
     if (area < 0)
@@ -494,7 +486,7 @@ static void QuestMapSetupPort(CpuContext* ctx) {
     std::fprintf(stderr, "MH3 quest: starting in %s instead of %s\n", QuestCatalog::AreaName(map, area).c_str(), QuestCatalog::AreaName(map, Memory::Read8(work + kWorkArea)).c_str());
     Memory::Write8(work + kWorkArea, uint8_t(area));
     Memory::Write8(work + kWorkStartArea, uint8_t(area));
-    Memory::Write8(kCurrentArea, uint8_t(area));
+    Globals::AreaNo() = uint8_t(area);
 }
 
 extern "C" void MH3_QuestMapSetup(CpuContext* ctx) {

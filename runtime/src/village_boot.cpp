@@ -24,6 +24,7 @@
 // loads its character and options and chooses Village or City as the mode
 // menu does.
 #include "village_boot.h"
+#include "guest_globals.h"
 #include "fatal.h"
 
 #include "guest_call.h"
@@ -43,22 +44,8 @@
 
 namespace {
 
-constexpr uint32_t kSystem = 0x8065AA60;
 enum : uint32_t {
-    kSceneFlag = 0x20,          // u8: setSoftresetFlag's (0 for Village, 1 for City)
-    kGameMode = 0x24,           // u8: 2 village
-    kPlayMode = 0x25,           // u8: 5 village, 4 city
-    kModeFlag0 = 0x7CE,         // u8, cleared by the mode choice
     kFileNames = 0x7EA,         // char[6][17]: the save files' names (SaveFileLoaded)
-    kVillageVariant = 0x7D3,    // u8: 0 the village task, 1 the city's (StartGameModeTask)
-    kCityFlag = 0x7D4,          // u8: set by the City choice
-    kModeFlag1 = 0x866,         // u8, cleared by the mode choice
-    kOnlineCapable = 0x86B,     // u8, copied to +0x870 by the mode menu
-    kOnlineMenu = 0x870,        // u8
-    kSelectedFile = 0x89C,      // u8 [2]
-    kSelectedCharacter = 0x89E, // u8 [2]
-    kMode = 0x8C2,              // u8: the mode menu's choice, 0 Village, 1 City
-    kSystemSaveBuffer = 0x950,  // u32: the save manager's buffer
 };
 
 enum : uint8_t {
@@ -69,7 +56,6 @@ enum : uint8_t {
 
 // The options (controls, camera, sound): the file's at +0x28, the game's
 // copy option_w, 0x1F bytes.
-constexpr uint32_t kOptions = 0x8065B510;
 constexpr size_t kFileOptions = 0x28, kOptionBytes = 0x1F;
 
 constexpr uint32_t kTitleWork = 0x809D3568; // u32: the title's work, while demo_data.rso is loaded
@@ -148,7 +134,7 @@ void StartVillageBoot(unsigned fileIndex, unsigned character, bool city) {
 }
 
 void StepVillageBoot(CpuContext* ctx) {
-    if (state != State::Waiting || Memory::Read8(kSystem + kGameMode) != 0)
+    if (state != State::Waiting || Globals::System().gameMode != 0)
         return;
 
     const uint32_t title = Memory::Read32(kTitleWork);
@@ -156,7 +142,7 @@ void StepVillageBoot(CpuContext* ctx) {
     if (!InMainMemory(title) || Memory::Read8(title) != kTitleIntro)
         return;
 
-    const uint32_t buffer = Memory::Read32(kSystem + kSystemSaveBuffer);
+    const uint32_t buffer = Globals::System().saveBuffer;
 
     if (!buffer)
         MH3_THROW(std::runtime_error("--village: the game has no save buffer at the title"));
@@ -188,28 +174,28 @@ void StepVillageBoot(CpuContext* ctx) {
     // volumes and brightness. Without them the game kept its defaults, the
     // Classic Controller's other control type among them.
     const auto& file = files[selectedFile];
-    std::copy_n(file.begin() + kFileOptions, kOptionBytes, Memory::GetPointer(kOptions, kOptionBytes));
+    std::copy_n(file.begin() + kFileOptions, kOptionBytes, Memory::GetPointer(Globals::kOptions, kOptionBytes));
     game.Call<ApplyOptions>();
 
-    Memory::Write8(kSystem + kSelectedFile, selectedFile);
-    Memory::Write8(kSystem + kSelectedCharacter, selectedCharacter);
+    Globals::System().selectedFile[0] = selectedFile;
+    Globals::System().selectedCharacter[0] = selectedCharacter;
 
     // The mode menu's Village (0x80982E30) or City.
-    Memory::Write8(kSystem + kOnlineMenu, Memory::Read8(kSystem + kOnlineCapable) == 1);
+    Globals::System().waiting = Globals::System().onlineCapable == 1;
     game.Call<RunExitHook>();
-    Memory::Write8(kSystem + kMode, toCity);
-    Memory::Write8(kSystem + kModeFlag0, 0);
-    Memory::Write8(kSystem + kModeFlag1, 0);
+    Globals::System().menuMode = toCity;
+    Globals::System().modeFlag0 = 0;
+    Globals::System().background = 0;
     game.Call<SceneReset>();
-    Memory::Write8(kSystem + kSceneFlag, toCity);
+    Globals::System().sceneFlag = toCity;
     game.Call<SceneExit0>();
     game.Call<SceneExit1>();
-    Memory::Write8(kSystem + kGameMode, kGameModeVillage);
-    Memory::Write8(kSystem + kPlayMode, toCity ? kPlayModeCity : kPlayModeVillage);
-    Memory::Write8(kSystem + kVillageVariant, toCity);
+    Globals::System().gameMode = kGameModeVillage;
+    Globals::System().playMode = toCity ? kPlayModeCity : kPlayModeVillage;
+    Globals::System().villageVariant = toCity;
 
     if (toCity)
-        Memory::Write8(kSystem + kCityFlag, 1);
+        Globals::System().cityFlag = 1;
 
     game.Call<StartGameModeTask>();
     *ctx = saved;
@@ -218,7 +204,7 @@ void StepVillageBoot(CpuContext* ctx) {
     for (auto& data : files)
         std::vector<uint8_t>().swap(data);
 
-    const auto* name = reinterpret_cast<const char*>(Memory::GetPointer(kSystem + kFileNames + 17 * selectedFile, 17));
+    const auto* name = reinterpret_cast<const char*>(Memory::GetPointer(Globals::kSystem + kFileNames + 17 * selectedFile, 17));
     std::cerr << "MH3 village boot: loaded File " << selectedFile + 1 << " (\"" << name << "\") / character " << selectedCharacter + 1 << ", starting " << (toCity ? "the City" : "the village") << "\n";
 }
 

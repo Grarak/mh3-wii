@@ -59,6 +59,7 @@
 // LandSweepTriangleCandidateFilter,tolerance=1e-3 checks them against the
 // originals.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "memory.h"
 #include "port_check.h"
@@ -74,9 +75,6 @@
 
 namespace {
 
-constexpr uint32_t kGrounds = 0x806AE508;   // 0x88 bytes per area
-constexpr uint32_t kTaken = 0x806AED00;     // u32 triangles the sweep took
-constexpr uint32_t kAreaMasks = 0x806BD45C; // u8 per area
 constexpr uint32_t kHitCount = 0x80797018;  // s8
 constexpr uint32_t kHitCount2 = 0x80797019; // u8, cleared with it
 constexpr uint32_t kHitTriangles = 0x806AE0F8;
@@ -225,10 +223,10 @@ uint32_t TriangleCounts(uint32_t triangle, Tested tested, uint32_t flagMask, uin
     if (!(flagMask & flags) || (skipMask & MemoryInline::FlatRead16(triangle + 4)))
         return 0;
 
-    if (MemoryInline::FlatRead8(kAreaMasks + (area & 0xFF)) & MemoryInline::FlatRead8(triangle + 7))
+    if (MemoryInline::FlatRead8(Globals::kAreaMasks + (area & 0xFF)) & MemoryInline::FlatRead8(triangle + 7))
         return 0;
 
-    if (tested(triangle) || (taken && Listed(triangle, kTaken, taken)))
+    if (tested(triangle) || (taken && Listed(triangle, Globals::kGroundsTaken, taken)))
         return 0;
 
     return 1;
@@ -775,7 +773,7 @@ uint32_t SweepQueryResult(CpuContext* cpu) {
     if ((area & 0xFF) == 0xFF)
         area = game.Call<GetNowAreaNo>();
 
-    const uint32_t ground = kGrounds + (area & 0xFF) * 0x88;
+    const uint32_t ground = Globals::kGrounds + (area & 0xFF) * 0x88;
 
     if (MemoryInline::FlatRead8(ground) == 0 && MemoryInline::FlatRead8(ground + 1) == 0) {
         return uint32_t(-1);
@@ -846,7 +844,7 @@ uint32_t SweepQueryResult(CpuContext* cpu) {
                                 return 1;
                             }
 
-                            Memory::Write32(kTaken + taken++ * 4, triangle);
+                            Memory::Write32(Globals::kGroundsTaken + taken++ * 4, triangle);
                         }
 
                         tested[testedCount++] = triangle;

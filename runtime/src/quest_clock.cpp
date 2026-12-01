@@ -15,6 +15,7 @@
 // +0x2440, that is 0 throughout a quest here); Instant flex runs it out under
 // a minute (the final clamp at 1800 frames instead of 0).
 #include "cheats.h"
+#include "guest_globals.h"
 #include "game_step.h"
 #include "guest_call.h"
 #include "port_check.h"
@@ -36,8 +37,6 @@ enum : uint32_t {
     kTimeLeftExact = 0x6A60, // f64 frames
 };
 
-constexpr uint32_t kFrameRate = 0x8065B4D0; // f32
-constexpr uint32_t kBusClock = 0x800000F8;
 constexpr float kNoLimitMinutes = 99.0f;
 
 double ReadF64(uint32_t a) {
@@ -56,7 +55,7 @@ void QuestClockTick(CpuContext* ctx) {
     // 99 minutes or more: no time limit.
     const float left = float(int32_t(Memory::Read32(work + kTimeLeft)));
 
-    if (left >= kNoLimitMinutes * (60.0f * Memory::ReadFloat32(kFrameRate)))
+    if (left >= kNoLimitMinutes * (60.0f * Globals::System().frameRate))
         return;
 
     if (Cheats::On(Cheats::Id::InfiniteTime)) {
@@ -80,7 +79,7 @@ void QuestClockTick(CpuContext* ctx) {
         if (GameStep::Variable()) {
             frames = GameStep::Scale() / 30.0 * 1e6 / ReadF64(work + kFramePeriod);
         } else {
-            const double timerPerTick = double((Memory::Read32(kBusClock) >> 2) / 125000u);
+            const double timerPerTick = double((Globals::BusClock() >> 2) / 125000u);
             frames = (ReadF64(work + kNow) - previous) * 8000.0 / timerPerTick / 1000.0 / ReadF64(work + kFramePeriod);
 
             if (frames < 1.0)

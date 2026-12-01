@@ -16,6 +16,7 @@
 // below the request is stolen and its drop callback called (the engine's two
 // callbacks natively).
 #include "native_audio.h"
+#include "guest_globals.h"
 #include "sound_engine.h"
 #include "sound_voice.h"
 
@@ -199,7 +200,7 @@ void Dropped(CpuContext* cpu, uint32_t i) {
 }
 
 void InitEx(CpuContext* cpu, uint32_t outputMode) {
-    if (FlatRead32(kAxInitialized) != 0)
+    if (Globals::AxInitialized() != 0)
         return;
 
     {
@@ -211,7 +212,7 @@ void InitEx(CpuContext* cpu, uint32_t outputMode) {
 
     // The SDK state guest code reads: the voice count (MIX/SYN init), the
     // master and aux return volumes and the aux callbacks.
-    FlatWrite32(kVoiceCount, kMaxVoices);
+    Globals::AxVoiceCount() = kMaxVoices;
     FlatWrite32(kVpbs, kVpbStorage);
 
     for (const uint32_t at : {kAuxACallback, kAuxBCallback, kAuxCCallback, kAuxAContext, kAuxBContext, kAuxCContext})
@@ -226,7 +227,7 @@ void InitEx(CpuContext* cpu, uint32_t outputMode) {
     FlatWrite32(kOutputBufferMode, outputMode);
     FlatWrite32(kUserCallback, 0);
     StartNativeAudio(cpu);
-    FlatWrite32(kAxInitialized, 1);
+    Globals::AxInitialized() = 1;
 }
 
 uint32_t ToUnsigned(double value) {
@@ -727,24 +728,24 @@ void MH3_AXInitEx(CpuContext* cpu) {
 
 // AXQuit, 0x8046EB10.
 void MH3_AXQuit(CpuContext*) {
-    if (FlatRead32(kAxInitialized) == 0)
+    if (Globals::AxInitialized() == 0)
         return;
 
     FlatWrite32(kUserCallback, 0);
     StopNativeAudio();
     InitVoices();
     FlatWrite32(kVpbs, 0);
-    FlatWrite32(kVoiceCount, 0);
+    Globals::AxVoiceCount() = 0;
 
     for (const uint32_t at : {kAuxACallback, kAuxBCallback, kAuxCCallback})
         FlatWrite32(at, 0);
 
-    FlatWrite32(kAxInitialized, 0);
+    Globals::AxInitialized() = 0;
 }
 
 // AXIsInit, 0x8046EB60.
 void MH3_AXIsInit(CpuContext* cpu) {
-    cpu->gpr[3] = FlatRead32(kAxInitialized);
+    cpu->gpr[3] = Globals::AxInitialized();
 }
 
 // AXFreeVoice, 0x8046EE60.
@@ -894,7 +895,7 @@ void MH3_AXGetLpfCoefs(CpuContext* cpu) {
 }
 
 void MH3_AXGetMaxVoices(CpuContext* cpu) {
-    cpu->gpr[3] = FlatRead32(kVoiceCount);
+    cpu->gpr[3] = Globals::AxVoiceCount();
 }
 
 } // extern "C"

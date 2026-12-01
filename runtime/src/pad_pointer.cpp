@@ -47,6 +47,7 @@
 // step of s ticks instead of a quarter a step. At the stock 1/30 s step both
 // are the original.
 #include "game_step.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "port_check.h"
 #include "ps_vec_math.h"
@@ -57,8 +58,6 @@
 #include <cstring>
 
 namespace {
-
-constexpr uint32_t kKpad = 0x8065D310; // KPADInsideStatus, 0x1B8 bytes
 
 // KPADInsideStatus.
 enum : uint32_t {
@@ -151,18 +150,6 @@ enum : uint32_t {
 
 // The game's pointer (small data).
 enum : uint32_t {
-    kRingRead = 0x80796CD0,       // u16: the first sample of this step
-    kRingLatest = 0x80796CD2,     // u16
-    kPointerValid = 0x80796CD4,   // s32: 0 none, 1 on screen, 2 appeared this step
-    kPointerWasValid = 0x80796CD8,
-    kCentreX = 0x80796CDC,        // f32 half the screen
-    kCentreY = 0x80796CE0,
-    kCentreCopy = 0x80796CE4,     // f32[2]
-    kPointerX = 0x80796CEC,       // f32 -1..1
-    kPointerY = 0x80796CF0,
-    kIrOn = 0x80796CF4,           // u8
-    kPointerUsed = 0x80796CF5,    // u8: PadPointerStart this step
-    kIrOffWait = 0x80796CF8,      // s32 steps (ticks here)
     kPointerStarted = 0x80796D08, // u8
     kPointerD0C = 0x80796D0C,     // s32
     kPointerD10 = 0x80796D10,     // s16[4]
@@ -173,8 +160,7 @@ enum : uint32_t {
 };
 
 constexpr uint32_t kHistoryX = 0x8066B8F8, kHistoryY = 0x8066B918; // s16[16] screen pixels
-constexpr uint32_t kCursor = 0x8066B938, kCursorVel = 0x8066B944;  // VEC2 screen pixels
-constexpr uint32_t kScreenWidth = 0x8065B4C0, kScreenHeight = 0x8065B4C4;
+constexpr uint32_t kCursorVel = 0x8066B944;
 constexpr uint32_t kCursorEase = 0x80797FD8; // f32 0.25
 constexpr uint32_t kDeadZoneInit = 0x80797FD4; // f32 8.0
 
@@ -287,7 +273,7 @@ static void KpadPosScale(uint32_t kp) {
 }
 
 static void KpadReset() {
-    const uint32_t kp = kKpad;
+    const uint32_t kp = Globals::kKpad;
     const float margin = Float(kErrOutsideFrame);
     SetFloat(kp + kFrame, -1.0f + margin);
     SetFloat(kp + kFrame + 8, 1.0f - margin);
@@ -346,12 +332,12 @@ static void KpadReset() {
     for (uint32_t i = 0; i < 2; ++i)
         Memory::Write8(kp + kPair + i * kObjSize + kObjError, 0xFF);
 
-    Memory::Write16(kRingRead, 0);
-    Memory::Write16(kRingLatest, 0);
+    Globals::Pointer().ringRead = 0;
+    Globals::Pointer().ringLatest = 0;
 }
 
 static void KpadInit(GuestCall& game) {
-    const uint32_t kp = kKpad;
+    const uint32_t kp = Globals::kKpad;
     std::memset(Memory::GetPointer(kp, kKpadSize), 0, kKpadSize);
     SetFloat(kErrDistMax, 1.0f + float(game.Call<WPADGetDpdSensitivity>() & 0xFF));
     Memory::Write32(kp + kDistUnit, Memory::Read32(kDistUnitInit));
@@ -447,7 +433,7 @@ static void KpadAccVertical(uint32_t kp) {
 }
 
 static void KpadReadAcc(uint32_t sample) {
-    const uint32_t kp = kKpad;
+    const uint32_t kp = Globals::kKpad;
     const float limit = Float(kAccMax);
     const auto axis = [&](uint32_t offset, bool negate, uint32_t scale) {
         const int32_t raw = int16_t(Memory::Read16(sample + offset));
@@ -847,7 +833,7 @@ static void KpadDpdVariable(uint32_t kp, int8_t found) {
 }
 
 static void KpadReadDpd(GuestCall& game, uint32_t sample) {
-    const uint32_t kp = kKpad;
+    const uint32_t kp = Globals::kKpad;
 
     if (game.Call<WPADIsDpdEnabled>({0}) == 0) {
         for (uint32_t i = 0; i < 4; ++i)
@@ -925,15 +911,15 @@ static void KpadReadDpd(GuestCall& game, uint32_t sample) {
     // is inside -1..1.
     const float x = Float(kp + kPos), y = Float(kp + kPos + 4);
     const bool outside = x < -1.0f || x > 1.0f || y < -1.0f || y > 1.0f;
-    Memory::Write32(kPointerValid, found != 0 && !outside ? 1 : 0);
-    SetFloat(kPointerX, x < -1.0f ? -1.0f : x > 1.0f ? 1.0f : x);
-    SetFloat(kPointerY, y < -1.0f ? -1.0f : y > 1.0f ? 1.0f : y);
+    Globals::Pointer().valid = found != 0 && !outside ? 1 : 0;
+    Globals::Pointer().x = x < -1.0f ? -1.0f : x > 1.0f ? 1.0f : x;
+    Globals::Pointer().y = y < -1.0f ? -1.0f : y > 1.0f ? 1.0f : y;
 }
 
 static void PadPointerReadPort(CpuContext* ctx) {
     GuestFrame frame(ctx, 0x40);
     GuestCall game{ctx};
-    Memory::Write32(kPointerWasValid, Memory::Read32(kPointerValid));
+    Globals::Pointer().wasValid = Globals::Pointer().valid;
 
     if ((game.Call<GetControlType>({0}) & 0xFF) != 0xFF) {
         const uint32_t format = game.Call<WPADGetDataFormat>({0});
@@ -947,25 +933,25 @@ static void PadPointerReadPort(CpuContext* ctx) {
 
             if (uint32_t(z) * uint32_t(x) * uint32_t(y) == 0) {
                 for (uint32_t i = 0; i < 3; ++i)
-                    Memory::Write32(kKpad + kAccScale + i * 4, Memory::Read32(kNoGravityScale));
+                    Memory::Write32(Globals::kKpad + kAccScale + i * 4, Memory::Read32(kNoGravityScale));
             } else {
-                SetFloat(kKpad + kAccScale, 1.0f / float(x));
-                SetFloat(kKpad + kAccScale + 4, 1.0f / float(y));
-                SetFloat(kKpad + kAccScale + 8, 1.0f / float(z));
+                SetFloat(Globals::kKpad + kAccScale, 1.0f / float(x));
+                SetFloat(Globals::kKpad + kAccScale + 4, 1.0f / float(y));
+                SetFloat(Globals::kKpad + kAccScale + 8, 1.0f / float(z));
             }
 
             const uint32_t ring = format == 8 ? kClassicRing : kNunchukRing;
             const uint32_t size = format == 8 ? kClassicSampleSize : kNunchukSampleSize;
 
-            for (uint32_t i = Memory::Read16(kRingRead); i != Memory::Read16(kRingLatest); i = (i + 1) % kRingLength) {
+            for (uint32_t i = Globals::Pointer().ringRead; i != Globals::Pointer().ringLatest; i = (i + 1) % kRingLength) {
                 KpadReadAcc(ring + i * size);
                 KpadReadDpd(game, ring + i * size);
             }
         }
     }
 
-    if (Memory::Read32(kPointerValid) != 0 && Memory::Read32(kPointerWasValid) == 0)
-        Memory::Write32(kPointerValid, 2);
+    if (Globals::Pointer().valid != 0 && Globals::Pointer().wasValid == 0)
+        Globals::Pointer().valid = 2;
 }
 
 static void PadPointerResetPort(CpuContext*) {
@@ -980,8 +966,8 @@ static void PadPointerResetPort(CpuContext*) {
         Memory::Write16(kPointerD10 + i * 2, 0);
 
     Memory::Write32(kPointerD0C, 0);
-    SetFloat(kCursor, Float(kScreenWidth) * 0.5f);
-    SetFloat(kCursor + 4, Float(kScreenHeight) * 0.5f);
+    SetFloat(Globals::kPointerCursor, Globals::System().screenWidth * 0.5f);
+    SetFloat(Globals::kPointerCursor + 4, Globals::System().screenHeight * 0.5f);
     SetFloat(kCursorVel, 0.0f);
     SetFloat(kCursorVel + 4, 0.0f);
     SetFloat(kGap, 0.0f);
@@ -998,13 +984,13 @@ static void PadPointerSmoothPort(CpuContext*) {
 
     const float x = float(int16_t(Memory::Read16(kHistoryX))), y = float(int16_t(Memory::Read16(kHistoryY)));
 
-    if (Memory::Read32(kPointerWasValid) == 0) {
-        SetFloat(kCursor, x);
-        SetFloat(kCursor + 4, y);
+    if (Globals::Pointer().wasValid == 0) {
+        SetFloat(Globals::kPointerCursor, x);
+        SetFloat(Globals::kPointerCursor + 4, y);
         return;
     }
 
-    const float gap = PsVec::Mag(Float(kCursor) - x, Float(kCursor + 4) - y, 0.0f);
+    const float gap = PsVec::Mag(Float(Globals::kPointerCursor) - x, Float(Globals::kPointerCursor + 4) - y, 0.0f);
     SetFloat(kGap, gap);
 
     if (gap < Float(kDeadZone)) {
@@ -1014,12 +1000,12 @@ static void PadPointerSmoothPort(CpuContext*) {
         const double s = GameStep::Scale();
         const float quarter = Float(kCursorEase);
         const float ease = s == 1.0 ? quarter : float(1.0 - std::pow(1.0 - double(quarter), s));
-        SetFloat(kCursorVel, (x - Float(kCursor)) * ease);
-        SetFloat(kCursorVel + 4, (y - Float(kCursor + 4)) * ease);
+        SetFloat(kCursorVel, (x - Float(Globals::kPointerCursor)) * ease);
+        SetFloat(kCursorVel + 4, (y - Float(Globals::kPointerCursor + 4)) * ease);
     }
 
-    SetFloat(kCursor, Float(kCursor) + Float(kCursorVel));
-    SetFloat(kCursor + 4, Float(kCursor + 4) + Float(kCursorVel + 4));
+    SetFloat(Globals::kPointerCursor, Float(Globals::kPointerCursor) + Float(kCursorVel));
+    SetFloat(Globals::kPointerCursor + 4, Float(Globals::kPointerCursor + 4) + Float(kCursorVel + 4));
 }
 
 static void PadPointerToScreenPort(CpuContext*) {
@@ -1028,9 +1014,9 @@ static void PadPointerToScreenPort(CpuContext*) {
         Memory::Write16(kHistoryY + i * 2, Memory::Read16(kHistoryY + (i - 1) * 2));
     }
 
-    const float cx = Float(kCentreX), cy = Float(kCentreY);
-    const float x = cx + Float(kPointerX) * cx, y = cy + Float(kPointerY) * cy;
-    const float width = Float(kScreenWidth), height = Float(kScreenHeight);
+    const float cx = Globals::Pointer().centreX, cy = Globals::Pointer().centreY;
+    const float x = cx + Globals::Pointer().x * cx, y = cy + Globals::Pointer().y * cy;
+    const float width = Globals::System().screenWidth, height = Globals::System().screenHeight;
     Memory::Write16(kHistoryX, uint16_t(int32_t(x < 0.0f ? 0.0f : x > width ? width : x)));
     Memory::Write16(kHistoryY, uint16_t(int32_t(y < 0.0f ? 0.0f : y > height ? height : y)));
 }
@@ -1041,7 +1027,7 @@ static void PadPointerOnPort(CpuContext* ctx) {
     const uint32_t channel = frame.Arg(3) & 0xFF;
 
     if (game.Call<WPADIsDpdEnabled>({channel}) == 1) {
-        Memory::Write8(kIrOn, 1);
+        Globals::Pointer().irOn = 1;
         return;
     }
 
@@ -1051,34 +1037,34 @@ static void PadPointerOnPort(CpuContext* ctx) {
         return;
 
     if (game.Call<WPADControlDpd>({channel, 1, 0}) != 0) {
-        Memory::Write8(kIrOn, 0);
+        Globals::Pointer().irOn = 0;
         return;
     }
 
     game.Call<WPADSetDataFormat>({channel, type == 1 ? 5u : 8u});
-    Memory::Write8(kIrOn, 1);
+    Globals::Pointer().irOn = 1;
 }
 
 static void PadPointerStartPort(CpuContext* ctx) {
     GuestFrame frame(ctx, 0x10);
     GuestCall game{ctx};
-    Memory::Write8(kPointerUsed, 1);
-    Memory::Write32(kIrOffWait, 300);
+    Globals::Pointer().used = 1;
+    Globals::Pointer().irOffWait = 300;
 
     switch (Memory::Read8(kPointerStarted)) {
     case 0: {
         // The pointer in the screen's middle (0x80044214, inlined).
-        Memory::Write32(kPointerValid, 0);
-        Memory::Write32(kPointerWasValid, 0);
-        const float x = Float(kScreenWidth) * 0.5f, y = Float(kScreenHeight) * 0.5f;
-        SetFloat(kCentreX, x);
-        SetFloat(kCentreY, y);
-        SetFloat(kCentreCopy, x);
-        SetFloat(kCentreCopy + 4, y);
+        Globals::Pointer().valid = 0;
+        Globals::Pointer().wasValid = 0;
+        const float x = Globals::System().screenWidth * 0.5f, y = Globals::System().screenHeight * 0.5f;
+        Globals::Pointer().centreX = x;
+        Globals::Pointer().centreY = y;
+        Globals::Pointer().centreCopy[0] = x;
+        Globals::Pointer().centreCopy[1] = y;
         Memory::Write8(kPointerStarted, 1);
         Memory::Write32(kPointerD0C, 16);
-        SetFloat(kPointerX, 0.0f);
-        SetFloat(kPointerY, 0.0f);
+        Globals::Pointer().x = 0.0f;
+        Globals::Pointer().y = 0.0f;
 
         for (uint32_t i = 0; i < 16; ++i) {
             Memory::Write16(kHistoryX + i * 2, 0);
@@ -1090,7 +1076,7 @@ static void PadPointerStartPort(CpuContext* ctx) {
     case 1:
         game.Call<0x80044BA0>({0});
 
-        if (Memory::Read32(kPointerValid) != 0 && Memory::Read8(kPointerFrozen) == 0) {
+        if (Globals::Pointer().valid != 0 && Memory::Read8(kPointerFrozen) == 0) {
             game.Call<0x80043F10>();
             game.Call<0x80043D1C>();
         }
@@ -1105,20 +1091,20 @@ static void PadPointerTimeoutPort(CpuContext* ctx) {
     GuestCall game{ctx};
     const uint32_t channel = frame.Arg(3) & 0xFF;
 
-    if (Memory::Read8(kPointerUsed) != 0)
+    if (Globals::Pointer().used != 0)
         return;
 
-    const int32_t wait = int32_t(Memory::Read32(kIrOffWait));
+    const int32_t wait = int32_t(Globals::Pointer().irOffWait);
 
     if (wait > 0) {
-        Memory::Write32(kIrOffWait, uint32_t(wait - int32_t(std::min<uint32_t>(GameStep::Ticks(), uint32_t(wait)))));
+        Globals::Pointer().irOffWait = uint32_t(wait - int32_t(std::min<uint32_t>(GameStep::Ticks(), uint32_t(wait))));
         return;
     }
 
     if (game.Call<WPADIsDpdEnabled>({channel}) == 0)
-        Memory::Write8(kIrOn, 0);
+        Globals::Pointer().irOn = 0;
     else
-        Memory::Write8(kIrOn, game.Call<WPADControlDpd>({channel, 0, 0}) != 0);
+        Globals::Pointer().irOn = game.Call<WPADControlDpd>({channel, 0, 0}) != 0;
 }
 
 // The ports as the game calls them (r3.. and f1.. in, r3 or f1 out).

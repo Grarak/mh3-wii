@@ -44,6 +44,7 @@
 //              no quest picked, 2 picked, 3..6 by the flags)
 //   0x8036CEDC (): online, the quest's goal met
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "cheats.h"
 #include "guest_call.h"
 #include "port_check.h"
@@ -63,11 +64,6 @@ using QuestWork::Work;
 
 constexpr uint32_t kMainRewards = 0x806C79D8, kSecondRewards = 0x806C7A98;
 constexpr uint32_t kSlotRows = 0x806C7B58, kOtherRows = 0x806C7C18;
-constexpr uint32_t kResult = 0x8066C668; // get_qResult_work, inlined
-constexpr uint32_t kUserData = 0x8065B3BC; // system_w +0x95C: the save data
-constexpr uint32_t kSavePointer = 0x80796D40; // r13 - 0x45A0
-constexpr uint32_t kSystem = 0x8065AA60;
-constexpr uint32_t kFrameRate = 0x8065B4D0;
 
 enum : uint32_t {
     ObjectiveDone = 0x803AA0C4,
@@ -80,8 +76,8 @@ enum : uint32_t {
 
 // get_userdata, inlined: the save data, also kept at r13 - 0x45A0.
 uint32_t UserData() {
-    const uint32_t save = FlatRead32(kUserData);
-    FlatWrite32(kSavePointer, save);
+    const uint32_t save = Globals::System().character;
+    Globals::UserData() = save;
     return save;
 }
 
@@ -103,7 +99,7 @@ uint32_t SixRows(GuestCall& game) {
 }
 
 uint32_t ResultIs(uint32_t value) {
-    return FlatRead8(kResult + 0x1E2) == value;
+    return FlatRead8(Globals::kQuestResult + 0x1E2) == value;
 }
 
 // 0x80396AF4: the monsters' new smallest and biggest sizes (rows at +0x60).
@@ -161,8 +157,8 @@ uint32_t NextPage(GuestCall& game, uint32_t screen, uint32_t page) {
             break;
         case 7:
             if (!ResultIs(3)) {
-                game.Call<0x8004E538>({kResult + 164, 0});
-                game.Call<0x8004E538>({kResult + 166, 1});
+                game.Call<0x8004E538>({Globals::kQuestResult + 164, 0});
+                game.Call<0x8004E538>({Globals::kQuestResult + 166, 1});
             }
 
             page = 8;
@@ -196,11 +192,11 @@ void RewardBoxReset(GuestCall& game, uint32_t screen) {
     FlatWrite16(screen + 12324, 0);
     FlatWrite8(screen + 12333, 0);
     FlatWrite8(screen + 12335, 0);
-    FlatWrite32(screen + 12360, kResult + 340);
+    FlatWrite32(screen + 12360, Globals::kQuestResult + 340);
     int32_t cells = 24;
 
     if (game.Call<0x8004AF24>({save}) == 1) {
-        FlatWrite32(screen + 12364, kResult + 436);
+        FlatWrite32(screen + 12364, Globals::kQuestResult + 436);
         cells = 32;
     } else {
         FlatWrite32(screen + 12364, 0);
@@ -229,7 +225,7 @@ void RewardPageStart(GuestCall& game, uint32_t screen, uint32_t page) {
     FlatWrite32(screen + 12272, page);
     FlatWrite8(screen + 2, 0);
     FlatWrite8(screen + 3, 0);
-    FlatWrite32(screen + 12276, uint32_t(int32_t(Memory::ReadFloat32(0x8079E7C0) * Memory::ReadFloat32(kFrameRate))));
+    FlatWrite32(screen + 12276, uint32_t(int32_t(Memory::ReadFloat32(0x8079E7C0) * Globals::System().frameRate)));
     FlatWrite8(screen + 12280, 0);
 
     switch (int32_t(page)) {
@@ -256,7 +252,7 @@ void RewardPageStart(GuestCall& game, uint32_t screen, uint32_t page) {
         break;
     case 5:
         StartBox(screen);
-        game.Call<0x8004D14C>({FlatRead32(screen + 88) + (FlatRead32(screen + 80) + FlatRead32(screen + 72)), FlatRead32(kSavePointer) + 24}); // MoneyAdd
+        game.Call<0x8004D14C>({FlatRead32(screen + 88) + (FlatRead32(screen + 80) + FlatRead32(screen + 72)), Globals::UserData() + 24}); // MoneyAdd
         FlatWrite8(screen + 12322, 0);
         FlatWrite8(screen + 12323, 4);
         break;
@@ -396,7 +392,7 @@ void BoxGridDraw(GuestCall& game, uint32_t sp, uint32_t screen, uint32_t box, ui
 }
 
 uint32_t OnlineQuestKind(GuestCall& game) {
-    const uint8_t mode = FlatRead8(kSystem + 36);
+    const uint8_t mode = Globals::System().gameMode;
 
     if (mode == 2)
         return FlatRead16(0x8065B534) == 0 ? 1 : 2;
@@ -670,8 +666,6 @@ void CaptureRewards(GuestCall& game, uint32_t work, uint32_t hunter, uint32_t bu
     if (rank == 2)
         return;
 
-
-
     for (uint32_t i = 0; i < 3; ++i) {
         if (game.Call<ExtraFlag>({0}) == 1 && i == 2)
             break;
@@ -691,7 +685,6 @@ void CaptureRewards(GuestCall& game, uint32_t work, uint32_t hunter, uint32_t bu
         if (total && rows)
             game.Call<0x803AB78C>({buffer, table, kSlotRows + i * 0x40 + 0x30, rows, total});
     }
-
 
     uint32_t lines = 0, to = kOtherRows;
 
@@ -861,9 +854,7 @@ void ExtraRewards(GuestCall& game, uint32_t sp, uint32_t work, uint32_t hunter) 
 } // namespace
 
 namespace {
-constexpr uint32_t kMagicSigned = 0x8079E9E8;   // f64 2^52 + 2^31 (r2 - 0x1578)
 constexpr uint32_t kMagicUnsigned = 0x8079EA10; // f64 2^52 (r2 - 0x1550)
-constexpr uint32_t kSixty = 0x8079E9E4;         // f32 60 (r2 - 0x157C)
 
 // The time the quest took, in frames: the limit less what is left.
 uint32_t Elapsed() {
@@ -872,10 +863,10 @@ uint32_t Elapsed() {
 
 void QuestResultSetup(GuestCall& game, uint32_t sp, uint32_t field) {
     const uint32_t work = Work();
-    FlatWrite16(kResult + 480, FlatRead16(work + 16));
-    FlatWrite32(kResult + 484, 0);
+    FlatWrite16(Globals::kQuestResult + 480, FlatRead16(work + 16));
+    FlatWrite32(Globals::kQuestResult + 484, 0);
     const uint32_t hunters = QuestWork::MoveWork(QuestWork::kHunters);
-    const uint32_t hunter = hunters + uint32_t(int32_t(int8_t(FlatRead8(kSystem + 39)))) * 2848;
+    const uint32_t hunter = hunters + uint32_t(int32_t(int8_t(Globals::System().myPlayer))) * 2848;
     const auto say = [&](uint32_t message) {
         game.cpu->cr &= ~0x02000000u;
         game.Call<0x8045E54C>({sp + 8, game.Call<0x803B3414>({message})});
@@ -885,34 +876,34 @@ void QuestResultSetup(GuestCall& game, uint32_t sp, uint32_t field) {
     if (FlatRead8(field + 250) != 8)
         say(21);
 
-    if (FlatRead8(kSystem + 2319) == 1) {
-        game.Call<0x80004000>({kResult + 340, Work() + 26488, 140});
+    if (FlatRead8(Globals::kSystem + 2319) == 1) {
+        game.Call<0x80004000>({Globals::kQuestResult + 340, Work() + 26488, 140});
     } else {
-        game.Call<0x803B211C>({hunter + 632, kResult});
+        game.Call<0x803B211C>({hunter + 632, Globals::kQuestResult});
 
-        if ((game.Call<0x803B224C>({kResult, hunter + 632}) & 0xFF) != 0 && FlatRead8(field + 250) != 8 && FlatRead8(field + 250) != 7)
+        if ((game.Call<0x803B224C>({Globals::kQuestResult, hunter + 632}) & 0xFF) != 0 && FlatRead8(field + 250) != 8 && FlatRead8(field + 250) != 7)
             say(28);
 
         game.Call<0x803B234C>({hunter + 632});
-        game.Call<0x80004000>({kResult + 340, hunter + 632, 140});
-        game.Call<0x80004000>({kResult + 436, hunter + 736, 32});
+        game.Call<0x80004000>({Globals::kQuestResult + 340, hunter + 632, 140});
+        game.Call<0x80004000>({Globals::kQuestResult + 436, hunter + 736, 32});
     }
 
     // The time taken: frames, and minutes for the guild card.
-    FlatWrite32(kResult + 328, Elapsed());
-    const float perMinute = Memory::ReadFloat32(kSixty) * Memory::ReadFloat32(kFrameRate);
-    const float minutes = float(double(FlatRead32(kResult + 328)));
-    FlatWrite32(kResult + 332, game.Call<0x80457360>({}, {double(float(minutes / perMinute))})); // __cvt_fp2unsigned
-    FlatWrite32(kResult + 336, FlatRead32(work + 32));
-    FlatWrite16(kResult + 934, uint16_t(game.Call<0x802D8B20>({Work() + 1168, Work() + 1250})));
+    FlatWrite32(Globals::kQuestResult + 328, Elapsed());
+    const float perMinute = Globals::FloatSixty() * Globals::System().frameRate;
+    const float minutes = float(double(FlatRead32(Globals::kQuestResult + 328)));
+    FlatWrite32(Globals::kQuestResult + 332, game.Call<0x80457360>({}, {double(float(minutes / perMinute))})); // __cvt_fp2unsigned
+    FlatWrite32(Globals::kQuestResult + 336, FlatRead32(work + 32));
+    FlatWrite16(Globals::kQuestResult + 934, uint16_t(game.Call<0x802D8B20>({Work() + 1168, Work() + 1250})));
     const int32_t taken = int32_t(float(int32_t(Elapsed())) / perMinute);
-    FlatWrite16(kResult + 936, uint16_t(game.Call<0x802D8D2C>({uint32_t(taken) & 0xFFFF})));
-    game.Call<0x802D8E58>({kResult + 938});
-    FlatWrite32(kResult + 988, game.Call<0x802D8F0C>({Work() + 1168, Work() + 1250}));
-    game.Call<0x80004000>({kResult, Work() + 1168, 82});
-    game.Call<0x80004000>({kResult + 82, Work() + 1250, 82});
-    game.Call<0x80004000>({kResult + 164, Work() + 1332, 164});
-    FlatWrite8(kResult + 1076, 0);
+    FlatWrite16(Globals::kQuestResult + 936, uint16_t(game.Call<0x802D8D2C>({uint32_t(taken) & 0xFFFF})));
+    game.Call<0x802D8E58>({Globals::kQuestResult + 938});
+    FlatWrite32(Globals::kQuestResult + 988, game.Call<0x802D8F0C>({Work() + 1168, Work() + 1250}));
+    game.Call<0x80004000>({Globals::kQuestResult, Work() + 1168, 82});
+    game.Call<0x80004000>({Globals::kQuestResult + 82, Work() + 1250, 82});
+    game.Call<0x80004000>({Globals::kQuestResult + 164, Work() + 1332, 164});
+    FlatWrite8(Globals::kQuestResult + 1076, 0);
 
     // An arena record: 2 under the record time, 1 under the second.
     if (game.Call<ArenaFlag>({0}) == 1) {
@@ -921,10 +912,10 @@ void QuestResultSetup(GuestCall& game, uint32_t sp, uint32_t field) {
         if (index < 12) {
             const uint32_t times = FlatRead32(0x805F82B8 + index * 4);
 
-            if (FlatRead32(kResult + 328) <= FlatRead16(times) * 30u)
-                FlatWrite8(kResult + 1076, 2);
-            else if (FlatRead32(kResult + 328) <= FlatRead16(times + 2) * 30u)
-                FlatWrite8(kResult + 1076, 1);
+            if (FlatRead32(Globals::kQuestResult + 328) <= FlatRead16(times) * 30u)
+                FlatWrite8(Globals::kQuestResult + 1076, 2);
+            else if (FlatRead32(Globals::kQuestResult + 328) <= FlatRead16(times + 2) * 30u)
+                FlatWrite8(Globals::kQuestResult + 1076, 1);
         }
     }
 
@@ -937,7 +928,7 @@ void QuestResultSetup(GuestCall& game, uint32_t sp, uint32_t field) {
         const uint32_t result = FlatRead8(field + 250);
 
         if (game.Call<ArenaFlag>({0}) == 1)
-            game.Call<0x803ACEF4>({hunter, result, kResult});
+            game.Call<0x803ACEF4>({hunter, result, Globals::kQuestResult});
         else if (game.Call<0x803B537C>({0}) == 1)
             game.Call<0x803ABBD8>({hunter, result});
         else if (game.Call<MarathonFlag>({0}) == 1)
@@ -947,23 +938,23 @@ void QuestResultSetup(GuestCall& game, uint32_t sp, uint32_t field) {
     }
 
     if (FlatRead8(field + 250) == 4) {
-        FlatWrite8(kResult + 482, 1);
+        FlatWrite8(Globals::kQuestResult + 482, 1);
     } else if (FlatRead8(field + 250) == 6) {
-        FlatWrite8(kResult + 482, 2);
+        FlatWrite8(Globals::kQuestResult + 482, 2);
     } else {
-        FlatWrite8(kResult + 482, 3);
-        game.Call<0x80004000>({kResult + 340, Work() + 26488, 140});
-        game.Call<0x80004350>({kResult + 938, 0, 48});
-        FlatWrite16(kResult + 934, 0);
-        FlatWrite16(kResult + 936, 0);
-        FlatWrite32(kResult + 988, 0);
+        FlatWrite8(Globals::kQuestResult + 482, 3);
+        game.Call<0x80004000>({Globals::kQuestResult + 340, Work() + 26488, 140});
+        game.Call<0x80004350>({Globals::kQuestResult + 938, 0, 48});
+        FlatWrite16(Globals::kQuestResult + 934, 0);
+        FlatWrite16(Globals::kQuestResult + 936, 0);
+        FlatWrite32(Globals::kQuestResult + 988, 0);
     }
 
-    if (FlatRead8(kResult + 482) == 1) {
+    if (FlatRead8(Globals::kQuestResult + 482) == 1) {
         // The marathon flag gives no break or capture rewards.
         if (game.Call<MarathonFlag>({0}) == 0) {
             game.Call<0x803ABEA8>({Work()});
-            FlatWrite32(kResult + 1000, FlatRead32(Work() + 27308));
+            FlatWrite32(Globals::kQuestResult + 1000, FlatRead32(Work() + 27308));
             game.Call<0x803AC714>({Work(), hunter});
         }
 
@@ -971,11 +962,11 @@ void QuestResultSetup(GuestCall& game, uint32_t sp, uint32_t field) {
         const uint32_t main = FlatRead32(Work() + 148);
 
         if (((main & 1) || (main & 1024)) && FlatRead16(Work() + 152) == 25)
-            FlatWrite8(kSystem + 2226, 1);
+            FlatWrite8(Globals::kSystem + 2226, 1);
     }
 
-    FlatWrite8(kResult + 483, FlatRead16(work + 16) < 10000 ? 1 : 3);
-    FlatWrite32(kResult + 1008, FlatRead32(0x8065B538));
+    FlatWrite8(Globals::kQuestResult + 483, FlatRead16(work + 16) < 10000 ? 1 : 3);
+    FlatWrite32(Globals::kQuestResult + 1008, FlatRead32(0x8065B538));
 }
 
 // The money, points and records of a quest's end (0x803975D0, state 0).
@@ -985,16 +976,16 @@ uint32_t ResultRecordsStart(GuestCall& game, uint32_t field, uint32_t screen, ui
 
     FlatWrite8(screen, uint8_t(FlatRead8(screen) + 1));
     FlatWrite8(screen + 1, 0);
-    FlatWrite8(screen + 6, FlatRead8(kSystem + 39));
+    FlatWrite8(screen + 6, Globals::System().myPlayer);
 
-    if (FlatRead16(kResult + 480) < 10000)
+    if (FlatRead16(Globals::kQuestResult + 480) < 10000)
         FlatWrite8(screen + 7, 1);
     else
         FlatWrite8(screen + 7, FlatRead8(field + 8930) ? FlatRead8(field + 8930) : 1);
 
     const uint32_t hunter = QuestWork::MoveWork(QuestWork::kHunters) + FlatRead8(screen + 6) * 2848;
 
-    if (FlatRead16(kResult + 480) < 10000 || FlatRead16(save + 15844) < 31)
+    if (FlatRead16(Globals::kQuestResult + 480) < 10000 || FlatRead16(save + 15844) < 31)
         FlatWrite8(screen + 94, 0);
     else
         FlatWrite8(screen + 94, (game.Call<0x803B421C>({0}) & 0xFF) == 0 ? 1 : 0);
@@ -1004,12 +995,12 @@ uint32_t ResultRecordsStart(GuestCall& game, uint32_t field, uint32_t screen, ui
     for (uint32_t i = 16; i < 32; i += 4)
         FlatWrite32(screen + i, 0);
 
-    FlatWrite32(kResult + 484, 0);
+    FlatWrite32(Globals::kQuestResult + 484, 0);
 
     for (uint32_t i = 32; i < 44; i += 4)
         FlatWrite32(screen + i, 0);
 
-    FlatWrite32(kResult + 488, 0);
+    FlatWrite32(Globals::kQuestResult + 488, 0);
     FlatWrite32(screen + 44, 0);
     FlatWrite32(screen + 48, 0);
 
@@ -1096,14 +1087,14 @@ uint32_t ResultRecordsStart(GuestCall& game, uint32_t field, uint32_t screen, ui
 
             // The arena's best times and names.
             if (game.Call<0x80396C7C>({screen}) == 1) {
-                const uint32_t index = (FlatRead16(kResult + 480) - 60000) & 0xFF;
+                const uint32_t index = (FlatRead16(Globals::kQuestResult + 480) - 60000) & 0xFF;
 
                 if (index < 12) {
                     const uint32_t best = save + index * 4 + 21300;
                     const uint32_t record = FlatRead32(best);
 
-                    if (record == 0 || !(record <= FlatRead32(kResult + 328))) {
-                        FlatWrite32(best, FlatRead32(kResult + 328));
+                    if (record == 0 || !(record <= FlatRead32(Globals::kQuestResult + 328))) {
+                        FlatWrite32(best, FlatRead32(Globals::kQuestResult + 328));
 
                         if (FlatRead8(screen + 7) == 2) {
                             uint32_t partner = QuestWork::MoveWork(QuestWork::kHunters);
@@ -1119,14 +1110,14 @@ uint32_t ResultRecordsStart(GuestCall& game, uint32_t field, uint32_t screen, ui
                         }
                     }
 
-                    if (FlatRead32(kResult + 328) <= FlatRead16(FlatRead32(0x805F82B8 + index * 4) + 2) * 30u) {
+                    if (FlatRead32(Globals::kQuestResult + 328) <= FlatRead16(FlatRead32(0x805F82B8 + index * 4) + 2) * 30u) {
                         // 0x8021AD30, inlined: the award bit 15.
                         FlatWrite16(save + 16634, uint16_t(FlatRead16(save + 16634) | (1u << (15 - 12))));
                     }
                 }
             }
 
-            if (FlatRead16(kResult + 480) == 14002 && game.Call<0x8004D770>({14002}) == 1)
+            if (FlatRead16(Globals::kQuestResult + 480) == 14002 && game.Call<0x8004D770>({14002}) == 1)
                 game.Call<0x8004E94C>({6});
         } else if (game.Call<Flag02000000Or100>({0}) == 1 || game.Call<TimedFlag>({0}) == 1) {
             FlatWrite8(screen + 12, 0);
@@ -1134,7 +1125,7 @@ uint32_t ResultRecordsStart(GuestCall& game, uint32_t field, uint32_t screen, ui
         }
 
         (void)hunters;
-        FlatWrite32(kResult + 484, (FlatRead32(screen + 28) + FlatRead32(screen + 24)) + (FlatRead32(screen + 16) + FlatRead32(screen + 20)));
+        FlatWrite32(Globals::kQuestResult + 484, (FlatRead32(screen + 28) + FlatRead32(screen + 24)) + (FlatRead32(screen + 16) + FlatRead32(screen + 20)));
 
         if (int8_t(FlatRead8(screen + 12)) == 1)
             FlatWrite32(screen + 32, FlatRead32(work + 760));
@@ -1161,21 +1152,21 @@ uint32_t ResultRecordsStart(GuestCall& game, uint32_t field, uint32_t screen, ui
                 FlatWrite32(screen + 84, FlatRead32(screen + 84) + FlatRead32(screen + 60 + j * 4) * killed);
 
         FlatWrite8(screen + 8, FlatRead8(work + 146));
-        FlatWrite32(kResult + 488, uint32_t(int32_t(int8_t(FlatRead8(screen + 8))) * -20) +
+        FlatWrite32(Globals::kQuestResult + 488, uint32_t(int32_t(int8_t(FlatRead8(screen + 8))) * -20) +
                                        ((FlatRead32(screen + 84) + FlatRead32(screen + 40)) + (FlatRead32(screen + 32) + FlatRead32(screen + 36))));
         game.Call<0x803AB420>({screen + 12400, screen + 12592});
         FlatWrite8(screen + 12384, game.Call<0x803982B8>({screen, 1}) == 1 ? 1 : 0);
-        game.Call<0x80396AF4>({screen, kResult});
+        game.Call<0x80396AF4>({screen, Globals::kQuestResult});
         FlatWrite32(screen + 12316, 0);
 
         // The pouch's items and their worth.
         for (uint32_t i = 0; i < 35; ++i) {
-            if (FlatRead16(kResult + 492 + i * 4) == 0)
+            if (FlatRead16(Globals::kQuestResult + 492 + i * 4) == 0)
                 continue;
 
             const uint32_t at = screen + FlatRead32(screen + 12316) * 4 + 12282;
-            FlatWrite16(at, FlatRead16(kResult + 492 + i * 4));
-            FlatWrite16(at + 2, FlatRead16(kResult + 494 + i * 4));
+            FlatWrite16(at, FlatRead16(Globals::kQuestResult + 492 + i * 4));
+            FlatWrite16(at + 2, FlatRead16(Globals::kQuestResult + 494 + i * 4));
             uint32_t item = FlatRead16(at);
 
             if (item >= 747) // 0x8029F740, inlined
@@ -1186,24 +1177,24 @@ uint32_t ResultRecordsStart(GuestCall& game, uint32_t field, uint32_t screen, ui
             FlatWrite32(screen + 12316, FlatRead32(screen + 12316) + 1);
         }
 
-        FlatWrite32(screen + 72, FlatRead32(kResult + 484));
-        FlatWrite32(screen + 76, FlatRead32(kResult + 488));
-        game.Call<0x80396C08>({kResult});
+        FlatWrite32(screen + 72, FlatRead32(Globals::kQuestResult + 484));
+        FlatWrite32(screen + 76, FlatRead32(Globals::kQuestResult + 488));
+        game.Call<0x80396C08>({Globals::kQuestResult});
     }
 
     // The rows of the guild card's new marks (awards and quests).
     FlatWrite8(screen + 12398, 0);
 
     for (uint32_t j = 0; j < 2; ++j) {
-        FlatWrite32(screen + 12260 + j * 4, FlatRead32(field + 328 + j * 4) & ~FlatRead32(kSystem + 2184 + j * 4));
+        FlatWrite32(screen + 12260 + j * 4, FlatRead32(field + 328 + j * 4) & ~Globals::System().gallery[j]);
 
         for (uint32_t bit = 0; bit < 32; ++bit)
             if (FlatRead32(screen + 12260 + j * 4) & (1u << bit))
                 FlatWrite8(screen + 12398, uint8_t(FlatRead8(screen + 12398) + 1));
     }
 
-    FlatWrite32(kSystem + 2184, FlatRead32(kSystem + 2184) | FlatRead32(field + 328));
-    FlatWrite32(kSystem + 2188, FlatRead32(kSystem + 2188) | FlatRead32(field + 332));
+    Globals::System().gallery[0] = Globals::System().gallery[0] | FlatRead32(field + 328);
+    Globals::System().gallery[1] = Globals::System().gallery[1] | FlatRead32(field + 332);
     const uint32_t before = FlatRead16(save + 21218);
 
     for (uint32_t entry = 0x805F1D14; FlatRead16(entry) != 0; entry += 6) {
@@ -1211,12 +1202,12 @@ uint32_t ResultRecordsStart(GuestCall& game, uint32_t field, uint32_t screen, ui
             continue;
 
         const uint32_t bit = 1u << uint32_t(int32_t(int8_t(FlatRead16(entry + 2) - 9000)));
-        const uint32_t marks = FlatRead32(kSavePointer);
+        const uint32_t marks = Globals::UserData();
 
         if (FlatRead16(marks + 21218) & bit) // 0x8004D800, inlined
             continue;
 
-        FlatWrite16(FlatRead32(kSavePointer) + 21218, uint16_t(FlatRead16(FlatRead32(kSavePointer) + 21218) | (bit & 0xFFFF))); // 0x8004D7D8
+        FlatWrite16(Globals::UserData() + 21218, uint16_t(FlatRead16(Globals::UserData() + 21218) | (bit & 0xFFFF))); // 0x8004D7D8
         FlatWrite8(screen + 12398, uint8_t(FlatRead8(screen + 12398) + 1));
     }
 
@@ -1244,8 +1235,8 @@ uint32_t QuestResultRecords(GuestCall& game, uint32_t field) {
 
     switch (int8_t(FlatRead8(screen + 1))) {
     case 0:
-        if (FlatRead8(kSystem + 2152) == 2) // 0x80058F4C, inlined
-            FlatWrite8(kSystem + 2153, 1);
+        if (Globals::System().grab == 2) // 0x80058F4C, inlined
+            Globals::System().grabbed = 1;
 
         game.Call<0x80398154>({screen});
         break;
@@ -1264,8 +1255,8 @@ uint32_t QuestResultRecords(GuestCall& game, uint32_t field) {
 
         if (game.Call<0x80397160>({screen, FlatRead32(screen + 12272) & 0xFF}) == 0) {
             FlatWrite8(screen + 1, uint8_t(FlatRead8(screen + 1) + 1));
-            FlatWrite8(kSystem + 2152, 0); // 0x80058F6C, inlined
-            FlatWrite8(kSystem + 2153, 0);
+            Globals::System().grab = 0; // 0x80058F6C, inlined
+            Globals::System().grabbed = 0;
             FlatWrite32(screen + 12276, 16);
 
             if (int32_t(FlatRead32(screen + 12276)) < int32_t(int16_t(FlatRead16(screen + 12396))))

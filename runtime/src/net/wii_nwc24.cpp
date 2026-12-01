@@ -7,6 +7,7 @@
 // buffers, under the library's mutexes. OS, SC and the guest's memset stay
 // guest calls.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "memory.h"
 
@@ -68,8 +69,6 @@ enum : uint32_t {
     kShutdownDevice = 0x80631AC0, // "/dev/net/kd/request" (its own copy)
 };
 
-constexpr uint32_t kCurrentThread = 0x800000E4;
-constexpr uint32_t kBusClock = 0x800000F8;
 constexpr uint32_t kMsrEe = 0x8000;
 
 // The /dev/net/kd/request and /dev/net/kd/time ioctls.
@@ -175,7 +174,7 @@ int32_t Ioctl(CpuContext* cpu, uint32_t fd, uint32_t command, uint32_t in, uint3
 // 0x8051E588: a /dev/net/kd/request command with no input: the answer's
 // first word, and its second for -2 and -33 (into `detail`).
 int32_t Request(CpuContext* cpu, uint32_t command, uint32_t detail) {
-    if (!Read(kCurrentThread))
+    if (!Globals::CurrentThread())
         return kEFatal;
 
     Setup(cpu);
@@ -265,7 +264,7 @@ int32_t ResumeScheduler(CpuContext* cpu) {
 int32_t SetScriptMode(CpuContext* cpu, uint32_t mode) {
     int32_t result;
 
-    if (!Read(kCurrentThread))
+    if (!Globals::CurrentThread())
         result = kEFatal;
     else if (Read(kState) == 1 || Read(kState) == 2)
         result = kEBusy;
@@ -304,7 +303,7 @@ int32_t SetScriptMode(CpuContext* cpu, uint32_t mode) {
 int32_t RequestGenerateUserId(CpuContext* cpu, uint32_t id, uint32_t extra) {
     int32_t result;
 
-    if (!Read(kCurrentThread))
+    if (!Globals::CurrentThread())
         result = kEFatal;
     else
         result = (Read(kState) == 1 || Read(kState) == 2) ? kEBusy : 0;
@@ -427,7 +426,7 @@ int32_t GetMyUserId(CpuContext* cpu, uint32_t id) {
 
 // 0x8051EA04: NWC24iSetRtcCounter(counter, flag).
 int32_t SetRtcCounter(CpuContext* cpu, uint32_t counter, uint32_t flag) {
-    if (!Read(kCurrentThread))
+    if (!Globals::CurrentThread())
         return kEFatal;
 
     if (!Read(kRtcReady)) {
@@ -483,7 +482,7 @@ void SynchronizeRtcCounter(CpuContext* cpu, uint32_t force) {
     const uint32_t bias = call.Call<SCGetCounterBias>();
     const uint32_t timeHigh = call.Call<OSGetTime>();
     const uint32_t timeLow = cpu->gpr[4];
-    call.Call<Div2i>({timeHigh, timeLow, 0, Read(kBusClock) >> 2});
+    call.Call<Div2i>({timeHigh, timeLow, 0, Globals::BusClock() >> 2});
     const uint32_t seconds = cpu->gpr[4];
     SetRtcCounter(cpu, seconds - bias, force != 0);
 }

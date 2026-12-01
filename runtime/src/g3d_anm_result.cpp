@@ -33,6 +33,7 @@
 // argument registers, so translated callers call them directly;
 // MH3_PORT_CHECK=Name checks the written result.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "fatal.h"
 #include "g3d_native.h"
 #include "memory.h"
@@ -45,7 +46,6 @@
 
 namespace {
 
-constexpr uint32_t kR2 = 0x8079FF60u;
 constexpr uint32_t kOne = 0x80798408u;     // 1.0f (r2 - 31576)
 constexpr uint32_t kZero = 0x8079840Cu;    // 0.0f
 constexpr uint32_t kZeroTrans = 0x80798390u; // 0.0f, ChrAnmResult's zero translation
@@ -102,7 +102,7 @@ void Identity(uint32_t m) {
 // times 256 / 360 (fmuls each).
 void RotationFromDegrees(uint32_t m, uint32_t degrees) {
     const float k = ReadFloat(kDegToFIdx);
-    G3dNative::MtxRotXYZFIdx(m, k * ReadFloat(degrees), k * ReadFloat(degrees + 4), k * ReadFloat(degrees + 8), kR2);
+    G3dNative::MtxRotXYZFIdx(m, k * ReadFloat(degrees), k * ReadFloat(degrees + 4), k * ReadFloat(degrees + 8), Globals::kR2);
 }
 
 // Both rotation and translation identity: 4, and 2 too with a unit scale.
@@ -380,7 +380,7 @@ void G3dNative::ChrAnmResultSetTranslation(uint32_t result, uint32_t t) {
     if (check) [[unlikely]] {                                                                                                                                                                          \
         CpuContext* c = TryGetCpuContext();                                                                                                                                                            \
         c->gpr[1] = r1;                                                                                                                                                                                \
-        c->gpr[2] = kR2;                                                                                                                                                                               \
+        c->gpr[2] = Globals::kR2;                                                                                                                                                                               \
         c->gpr[3] = r3;                                                                                                                                                                                \
         c->gpr[4] = r4;                                                                                                                                                                                \
         PortCheck::RunOutput(c, #Name, func_##Addr, Name##Port, {{Out, Bytes}});                                                                                                                       \
@@ -445,7 +445,7 @@ static void ChrAnmResultSetMtxChecked(uint32_t r1, uint32_t r3, uint32_t r4) {
     if (PortCheck::Enabled("ChrAnmResultSetMtx")) [[unlikely]] {
         CpuContext* c = TryGetCpuContext();
         c->gpr[1] = r1;
-        c->gpr[2] = kR2;
+        c->gpr[2] = Globals::kR2;
         c->gpr[3] = r3;
         c->gpr[4] = r4;
         PortCheck::RunOutput(c, "ChrAnmResultSetMtx", func_8008F440, ChrAnmResultSetMtxPort, {{r3, 0x4C}});

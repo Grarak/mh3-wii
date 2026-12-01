@@ -4,6 +4,7 @@
 // translated function that changes its arguments, results or the fields it
 // writes, or a port of a small one with the code's change in it.
 #include "cheats.h"
+#include "guest_globals.h"
 
 #include "abi_bridge.h"
 #include "guest_call.h"
@@ -25,10 +26,8 @@ using Cheats::On;
 using Cheats::Value;
 
 // The save data (userdata) as these functions find it (r13 - 0x45A0).
-constexpr uint32_t kUserDataPointer = 0x80796D40;
-
 uint32_t UserData() {
-    return Memory::Read32(kUserDataPointer);
+    return Globals::UserData();
 }
 
 // Save data fields.
@@ -782,7 +781,6 @@ enum : uint8_t {
 // 91 swords, 85 hammers, 97 lances, 19 frames, 20 barrels, 19 stocks, 43 long
 // swords and 61 switch axes. The tables come with the game data (their list
 // at 0x806ADC90, 0 before).
-constexpr uint32_t kEquipmentCounts = 0x80570E80, kEquipmentData = 0x806ADC90;
 
 // Placeholders, named ダミー (dummy) in the weapon names, and the frame
 // named Dummy.
@@ -829,7 +827,6 @@ std::span<const uint16_t> Excluded(uint32_t kind) {
 // three lists at 0x805C6B88 (u16, 0xFFFF the end; TalismanSkillPick
 // 0x8027F6D8): 80 skills. Here a Queen Talisman (id 5, the generator's for
 // +10 with two slots) for each: the skill +10, two slots.
-constexpr uint32_t kTalismanSkills = 0x805C6B88;
 constexpr uint16_t kQueenTalisman = 5;
 constexpr uint8_t kTalismanSlots = 2, kTalismanPoints = 10;
 
@@ -872,7 +869,7 @@ void FillEquipmentBox(CpuContext* ctx) {
         if (kind == kTalisman)
             continue;
 
-        const uint32_t count = Memory::Read32(kEquipmentCounts + 4 * (kind - 1));
+        const uint32_t count = Memory::Read32(Globals::kEquipmentCounts + 4 * (kind - 1));
         const std::span<const uint16_t> excluded = Excluded(kind);
 
         for (uint32_t id = 1; id < count; ++id) {
@@ -891,7 +888,7 @@ void FillEquipmentBox(CpuContext* ctx) {
     std::vector<uint16_t> skills;
 
     for (uint32_t list = 0; list < 3; ++list)
-        for (uint32_t at = Memory::Read32(kTalismanSkills + 4 * list); Memory::Read16(at) != 0xFFFF; at += 2)
+        for (uint32_t at = Memory::Read32(Globals::kSkillGroups + 4 * list); Memory::Read16(at) != 0xFFFF; at += 2)
             skills.push_back(Memory::Read16(at));
 
     std::sort(skills.begin(), skills.end());
@@ -972,7 +969,7 @@ void Wear(uint32_t save, uint32_t piece, uint8_t kind, uint16_t id, bool boxed) 
 }
 
 void WearRequestedWeapon(uint32_t save) {
-    const auto count = [](uint8_t kind) { return Memory::Read32(kEquipmentCounts + 4 * (kind - 1)); };
+    const auto count = [](uint8_t kind) { return Memory::Read32(Globals::kEquipmentCounts + 4 * (kind - 1)); };
     const bool bowgun = g_weapon.kind == kFrame;
 
     if (g_weapon.id >= count(g_weapon.kind) || (bowgun && (g_weapon.barrel >= count(kBarrel) || g_weapon.stock >= count(kStock)))) {
@@ -1014,7 +1011,7 @@ extern "C" void MH3_CheatLoadUserData(CpuContext* ctx) {
         FillItemBox(ctx);
     }
 
-    if (On(Id::AllEquipment) && !g_equipmentFilled && UserData() != 0 && Memory::Read32(kEquipmentData) != 0) {
+    if (On(Id::AllEquipment) && !g_equipmentFilled && UserData() != 0 && Memory::Read32(Globals::kEquipmentData) != 0) {
         g_equipmentFilled = true;
         FillEquipmentBox(ctx);
     }
@@ -1087,7 +1084,7 @@ namespace Cheats {
 // here it is set from the start.
 void StepItems() {
     if (On(Id::LanguageChanger))
-        Memory::Write8(kSystem + 9, uint8_t(Value(Id::LanguageChanger)));
+        Globals::System().language = uint8_t(Value(Id::LanguageChanger));
 }
 
 } // namespace Cheats

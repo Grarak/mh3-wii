@@ -25,6 +25,7 @@
 // and the speed's fall by the step's length. At the stock 1/30 s step these
 // are the originals (MH3_PORT_CHECK=FishSwim,FishFindBait).
 #include "game_step.h"
+#include "guest_globals.h"
 #include "abi_bridge.h"
 #include "guest_call.h"
 #include "memory.h"
@@ -56,7 +57,6 @@ using MemoryInline::FlatWrite32;
 using MemoryInline::FlatWrite8;
 using MemoryInline::FlatWriteFloat32;
 
-constexpr uint32_t kEffectObjects = 0x806A4570u; // +0xC count, +0x10 array of 0x48-byte objects
 constexpr uint32_t kSpeeds = 0x805E81A0u;        // f32 by the fish's kind (+8)
 constexpr uint32_t kZero = 0x8079D780u;          // 0.0f
 constexpr uint32_t kSpeedScale = 0x8079D7A0u;    // a new swim's speed: this times kSpeeds[kind]
@@ -84,9 +84,9 @@ uint32_t FindBait(CpuContext* ctx, uint32_t first) {
     GuestCall game{ctx};
     const uint32_t fish = frame.Arg(3), mode = frame.Arg(4);
     const uint32_t data = FlatRead32(fish + 0x38);
-    const uint32_t objects = FlatRead32(kEffectObjects + 0x10);
+    const uint32_t objects = FlatRead32(Globals::kEffectObjects + 0x10);
 
-    for (uint32_t i = first; int32_t(i) < int32_t(FlatRead32(kEffectObjects + 0xC)); ++i) {
+    for (uint32_t i = first; int32_t(i) < int32_t(FlatRead32(Globals::kEffectObjects + 0xC)); ++i) {
         const uint32_t bait = objects + i * 0x48;
 
         if (!IsBait(bait))
@@ -124,8 +124,8 @@ uint32_t FindBait(CpuContext* ctx, uint32_t first) {
 }
 
 void FishFindBaitPort(CpuContext* ctx) {
-    const uint32_t objects = FlatRead32(kEffectObjects + 0x10);
-    const int32_t count = int32_t(FlatRead32(kEffectObjects + 0xC));
+    const uint32_t objects = FlatRead32(Globals::kEffectObjects + 0x10);
+    const int32_t count = int32_t(FlatRead32(Globals::kEffectObjects + 0xC));
     int32_t i = 0;
 
     while (i < count && !IsBait(objects + uint32_t(i) * 0x48))

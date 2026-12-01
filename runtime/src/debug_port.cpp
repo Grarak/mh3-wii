@@ -47,6 +47,7 @@
 // Development builds on the hosts only (CMakeLists.txt adds this file to
 // those).
 #include "debug_port.h"
+#include "guest_globals.h"
 
 #include "abi_bridge.h"
 #include "cheats.h"
@@ -85,7 +86,6 @@
 
 namespace {
 
-constexpr uint32_t kMapNo = 0x806BB805, kAreaNo = 0x806BB806; // u8: get_now_mapno, get_now_areano
 constexpr uint32_t kHunterPosition = 0x3C;                    // PLW f32[3]
 
 // The PLW's action (player_work.h, field_player_actions.cpp).
@@ -293,7 +293,7 @@ std::string Format(const char* format, ...) {
 
 std::string State(const Session& s) {
     std::string text = Format("ok step %llu time %.2f scale %.3f map %u area %u", static_cast<unsigned long long>(s.step), GameStep::Elapsed(), GameStep::Scale(),
-                              Memory::Read8(kMapNo), Memory::Read8(kAreaNo));
+                              unsigned(Globals::MapNo()), unsigned(Globals::AreaNo()));
 
     if (const uint32_t plw = Cheats::LocalPlayer())
         text += Format(" hunter %08x at %.1f %.1f %.1f", plw, Memory::ReadFloat32(plw + kHunterPosition), Memory::ReadFloat32(plw + kHunterPosition + 4),

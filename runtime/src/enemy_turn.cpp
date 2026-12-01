@@ -14,6 +14,7 @@
 // turn and lean at the same rate at any step length. At the stock 1/30 s step
 // these are the originals.
 #include "game_step.h"
+#include "guest_globals.h"
 #include "abi_bridge.h"
 #include "guest_call.h"
 #include "memory.h"
@@ -243,10 +244,8 @@ void TargetGaugesPort(CpuContext* ctx) {
         game.Call<0x8012B9A8>({em, i & 0xFF, uint32_t(amount)});
     }
 
-    constexpr uint32_t kComrade = 0x806BF7E0u;
-
-    if (Memory::Read8(kComrade)) {
-        const uint32_t amount = Memory::Read8(kComrade + 0x171) == 5 ? uint32_t(-5) : game.Call<0x8012BA64>({em, table(4, 0x805A17F4u), kComrade, 2, 0});
+    if (Memory::Read8(Globals::kComrade)) {
+        const uint32_t amount = Memory::Read8(Globals::kComrade + 0x171) == 5 ? uint32_t(-5) : game.Call<0x8012BA64>({em, table(4, 0x805A17F4u), Globals::kComrade, 2, 0});
         ctx->lr = 0x8012C02Cu;
         game.Call<0x8012B9EC>({em, amount});
     }

@@ -32,6 +32,7 @@
 // An imported language's font (language_pack.h) goes on after the table, in a
 // larger atlas holding the European glyphs at their cells.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "fatal.h"
 #include "guest_call.h"
 #include "guest_flat_memory.h"
@@ -60,7 +61,7 @@ using MemoryInline::FlatWrite16;
 using MemoryInline::FlatWrite32;
 using MemoryInline::FlatWriteFloat32;
 
-constexpr uint32_t kFontWork = 0x80796D98, kGlyphs = 0x80580818, kTableGlyphs = 228;
+constexpr uint32_t kFontWork = 0x80796D98, kTableGlyphs = 228;
 constexpr uint16_t kAbsent = 0xFFFF;
 
 // Code -> table index (kAbsent: none), built on first use.
@@ -84,7 +85,7 @@ const uint16_t* GlyphMap() {
     std::memset(glyphIndex, 0xFF, sizeof(glyphIndex));
 
     for (uint32_t i = 0;; ++i) {
-        const uint16_t code = Memory::Read16(kGlyphs + i * 4);
+        const uint16_t code = Memory::Read16(Globals::kGlyphTable + i * 4);
 
         if (code == 0xFFFF)
             break;
@@ -119,7 +120,7 @@ uint32_t GlyphNarrow(uint32_t font, uint32_t index) {
     if (languageFont && index >= kTableGlyphs)
         return (*languageFont->glyphs)[index - kTableGlyphs].narrow;
 
-    return index < FlatRead32(font + 0x1C) ? FlatRead16(kGlyphs + index * 4 + 2) : 1;
+    return index < FlatRead32(font + 0x1C) ? FlatRead16(Globals::kGlyphTable + index * 4 + 2) : 1;
 }
 
 // 0x8005BDA0: the next character, moving p past the bytes it read (a NUL

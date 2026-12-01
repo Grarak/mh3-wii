@@ -35,6 +35,7 @@
 // products, differences and comparisons as the original, without the scalar
 // compare and status-register move per area.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "memory.h"
 #include "port_check.h"
@@ -54,9 +55,6 @@
 
 namespace {
 
-constexpr uint32_t kGrounds = 0x806AE508;      // the areas' grounds, 0x88 bytes each
-constexpr uint32_t kTaken = 0x806AED00;        // the triangles a query took (u32[5])
-constexpr uint32_t kAreaMasks = 0x806BD45C;    // u8 per area (0x802B0B50)
 constexpr uint32_t kGroundBytes = 0x88;
 constexpr int kMaxTaken = 5;
 constexpr float kAboveReach = 50.0f; // 0x8079C7F4
@@ -187,7 +185,7 @@ uint32_t CandidateList(uint32_t ground, uint32_t cellX, uint32_t layer, uint32_t
 // 0x8029628C: whether the triangle is among the first `count` taken.
 bool Taken(uint32_t triangle, int count) {
     for (int i = 0; i < count; ++i)
-        if (MemoryInline::FlatRead32(kTaken + 4 * i) == triangle)
+        if (MemoryInline::FlatRead32(Globals::kGroundsTaken + 4 * i) == triangle)
             return true;
     return false;
 }
@@ -560,7 +558,7 @@ void GetGroundHit2(CpuContext* cpu) {
         GuestFrame frame(cpu, 0x20);
         GuestCall call{cpu};
         const uint8_t area = AreaNumber(call, frame.Arg(5));
-        const uint32_t ground = kGrounds + area * kGroundBytes;
+        const uint32_t ground = Globals::kGrounds + area * kGroundBytes;
         Memory::Write8(hit, 1);
 
         if (Memory::Read8(ground) == 0 || !InBounds(pos, ground)) {
@@ -575,7 +573,7 @@ void GetGroundHit2(CpuContext* cpu) {
         const uint32_t cellX = Memory::Read32(frame[8]), cellZ = Memory::Read32(frame[12]);
         const Point point{Memory::ReadFloat32(pos), Memory::ReadFloat32(pos + 8)};
         const Probe p = ProbeOf(point);
-        const uint8_t areaMask = Memory::Read8(kAreaMasks + area);
+        const uint8_t areaMask = Memory::Read8(Globals::kAreaMasks + area);
         const Candidates candidates(area, ground, point);
         int count = 0;
 
@@ -587,7 +585,7 @@ void GetGroundHit2(CpuContext* cpu) {
                 if (!(mask & Flags(triangle)) || !FacesUp(triangle) || Taken(triangle, count) || !Contains(triangle, p))
                     return false;
 
-                Memory::Write32(kTaken + 4 * count, triangle);
+                Memory::Write32(Globals::kGroundsTaken + 4 * count, triangle);
                 heights[count++] = Height(triangle, pos);
                 return count == kMaxTaken;
             });
@@ -639,7 +637,7 @@ void HitGroundComon(CpuContext* cpu) {
         if (area == 0xFF || uint8_t(call(GetOnlineMode)) == 2)
             area = uint8_t(call(GetNowAreaNumber));
 
-        const uint32_t ground = kGrounds + area * kGroundBytes;
+        const uint32_t ground = Globals::kGrounds + area * kGroundBytes;
 
         if (Memory::Read8(ground) == 0) {
             found = uint32_t(-1);
@@ -661,7 +659,7 @@ void HitGroundComon(CpuContext* cpu) {
             const uint32_t cellX = Memory::Read32(frame[8]), cellZ = Memory::Read32(frame[12]);
             const Point point{Memory::ReadFloat32(pos), Memory::ReadFloat32(pos + 8)};
             const Probe p = ProbeOf(point);
-            const uint8_t areaMask = Memory::Read8(kAreaMasks + area);
+            const uint8_t areaMask = Memory::Read8(Globals::kAreaMasks + area);
             const Candidates candidates(area, ground, point);
             int count = 0;
 
@@ -697,7 +695,7 @@ void HitGroundComon(CpuContext* cpu) {
                         for (uint32_t i = 0; i < 12; i += 4)
                             Memory::Write32(record + kRecordNormal + i, Memory::Read32(triangle + kNormal + i));
 
-                        Memory::Write32(kTaken + 4 * count, triangle);
+                        Memory::Write32(Globals::kGroundsTaken + 4 * count, triangle);
                         return ++count == kMaxTaken;
                     }
 
@@ -736,7 +734,7 @@ REGISTER_NATIVE_FUNCTION_AS(0x80296A5C, MH3_GroundHitPointInTriangle, "GroundHit
 extern "C" void func_802916C8(CpuContext* cpu);
 extern "C" void MH3_GetGroundHit2(CpuContext* cpu) {
     if (PortCheck::Enabled("GetGroundHit2"))
-        PortCheck::RunOutput(cpu, "GetGroundHit2", PortCheck::Returns::Fpr1, func_802916C8, GetGroundHit2, {{cpu->gpr[6], 1}, {kTaken, 4 * kMaxTaken}});
+        PortCheck::RunOutput(cpu, "GetGroundHit2", PortCheck::Returns::Fpr1, func_802916C8, GetGroundHit2, {{cpu->gpr[6], 1}, {Globals::kGroundsTaken, 4 * kMaxTaken}});
     else
         GetGroundHit2(cpu);
 }
@@ -753,7 +751,7 @@ extern "C" void MH3_HitGroundComon(CpuContext* cpu) {
     if (PortCheck::Enabled("HitGroundComon")) {
         const uint32_t special10 = Memory::Read32(cpu->gpr[1] + 8);
         PortCheck::RunOutput(cpu, "HitGroundComon", PortCheck::Returns::Gpr3, func_80291D34, HitGroundComon,
-                             {{cpu->gpr[5], kRecordBytes}, {cpu->gpr[6], 4}, {kTaken, 4 * kMaxTaken}, {Given(cpu->gpr[9]), 4},
+                             {{cpu->gpr[5], kRecordBytes}, {cpu->gpr[6], 4}, {Globals::kGroundsTaken, 4 * kMaxTaken}, {Given(cpu->gpr[9]), 4},
                               {Given(cpu->gpr[10]), 4}, {Given(special10), 8}});
     } else {
         HitGroundComon(cpu);

@@ -19,6 +19,7 @@
 //              target) in use that targets the monster or (0x80126000) its
 //              kind; -1 for none
 #include "quest_placement.h"
+#include "guest_globals.h"
 #include "abi_bridge.h"
 #include "cheats.h"
 #include "guest_call.h"
@@ -29,11 +30,10 @@
 #include <cstdio>
 
 namespace QuestPlacement {
-constexpr uint32_t kLists = 0x805F7E60, kMapKeys = 0x805F8058;
 
 namespace {
 constexpr uint32_t kMonsters = 32, kRecords = 4, kRecordBytes = 48;
-constexpr uint32_t kQuestWork = 0x80797100u, kLiveRecords = 0x806C7D6Cu, kLayouts = 0x805A23F8u;
+constexpr uint32_t kLiveRecords = 0x806C7D6Cu;
 
 // The records of `list`'s entry for map key `key`, 0 for none.
 uint32_t Records(uint32_t list, uint8_t key) {
@@ -50,7 +50,7 @@ void Apply(uint32_t base) {
 
     // The custom layout's slots.
     for (uint32_t i = 0; Layout() && i < 6; ++i)
-        Memory::Write8(kLayouts + 3 * 6 + i, uint8_t((*Layout())[i]));
+        Memory::Write8(Globals::kQuestLayouts + 3 * 6 + i, uint8_t((*Layout())[i]));
 
     // The highest record each monster needs on each map.
     std::vector<Request> needs;
@@ -65,8 +65,8 @@ void Apply(uint32_t base) {
     }
 
     for (const auto [monster, map, record] : needs) {
-        const uint8_t key = Memory::Read8(kMapKeys + map * 2);
-        const uint32_t list = monster < kMonsters ? Memory::Read32(kLists + monster * 4) : 0;
+        const uint8_t key = Memory::Read8(Globals::kMapKeys + map * 2);
+        const uint32_t list = monster < kMonsters ? Memory::Read32(Globals::kMonsterLists + monster * 4) : 0;
         const uint32_t own = list && key ? Records(list, key) : 0;
 
         if (!list || !key || record >= kRecords)
@@ -86,7 +86,7 @@ void Apply(uint32_t base) {
         uint32_t donor = monster, records = own, first = 0, firstDonor = 0;
 
         for (uint32_t other = 1; !records && other < kMonsters; ++other) {
-            const uint32_t found = Records(Memory::Read32(kLists + other * 4), key);
+            const uint32_t found = Records(Memory::Read32(Globals::kMonsterLists + other * 4), key);
             bool all = found != 0;
 
             for (uint32_t r = 0; found && r <= record; ++r)
@@ -157,7 +157,7 @@ void Apply(uint32_t base) {
 
         Memory::Write32(newList + written * 8, 0xFF000000);
         Memory::Write32(newList + written * 8 + 4, 0);
-        Memory::Write32(kLists + monster * 4, newList);
+        Memory::Write32(Globals::kMonsterLists + monster * 4, newList);
         free += bytes;
         std::fprintf(stderr, "MH3 quest placement: monster %u on map %u (record %u) at monster %u's spawn points\n", unsigned(monster), unsigned(map), unsigned(record),
                      unsigned(donor));
@@ -199,14 +199,14 @@ int32_t QuestRecordOf(GuestCall& game, uint8_t monster) {
 }
 
 void SetQuestMonsters(GuestCall& game) {
-    const uint32_t quest = FlatRead32(QuestPlacement::kQuestWork);
+    const uint32_t quest = FlatRead32(Globals::kQuestWork);
 
     if (!quest)
         return;
 
     uint32_t placement = quest + 0x34C, copy = quest + 0x319, monsters = quest + 0x2D4;
     const uint32_t entry = FlatRead32(quest + 0x3C), records = entry + 0x394;
-    const uint8_t key = FlatRead8(QuestPlacement::kMapKeys + FlatRead8(entry + 0x8B) * 2);
+    const uint8_t key = FlatRead8(Globals::kMapKeys + FlatRead8(entry + 0x8B) * 2);
     uint32_t slot = entry + 0x314;
 
     for (uint32_t i = 0; i < 3; ++i, slot += 8) {
@@ -218,7 +218,7 @@ void SetQuestMonsters(GuestCall& game) {
         if (!monster || !FlatRead8(slot + 3))
             continue;
 
-        uint32_t spawn = FlatRead32(QuestPlacement::kLists + monster * 4);
+        uint32_t spawn = FlatRead32(Globals::kMonsterLists + monster * 4);
 
         if (!spawn)
             continue;

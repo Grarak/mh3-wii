@@ -6,6 +6,7 @@
 // note-on. So both frames have nothing to do; reaching a sequence, synth or
 // synth voice is reported as unsupported instead of running the MIDI path.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "fatal.h"
 #include "memory_access.h"
 
@@ -19,7 +20,6 @@ namespace {
 constexpr uint32_t kSeqInitialized = 0x80797928, kSeqList = 0x8079792C;
 constexpr uint32_t kSynVoices = 0x80797948, kSynInitialized = 0x8079794C, kSynList = 0x80797950, kSynVoiceCount = 0x80797954;
 constexpr uint32_t kSynVoiceStorage = 0x80759CE8, kSynVoiceSize = 0x94, kSynVoiceSynth = 0x08;  // SYNInit
-constexpr uint32_t kAxInitialized = 0x80797388, kAxVoiceCount = 0x807974A4;
 
 } // namespace
 
@@ -48,10 +48,10 @@ void MH3_SEQRunAudioFrame(CpuContext*) {
 
 // SYNInit (0x804DF720).
 void MH3_SYNInit(CpuContext*) {
-    if (FlatRead32(kAxInitialized) == 0 || FlatRead32(kSynInitialized) != 0)
+    if (Globals::AxInitialized() == 0 || FlatRead32(kSynInitialized) != 0)
         return;
 
-    const uint32_t count = FlatRead32(kAxVoiceCount);
+    const uint32_t count = Globals::AxVoiceCount();
     FlatWrite32(kSynVoiceCount, count);
     FlatWrite32(kSynVoices, kSynVoiceStorage);
 

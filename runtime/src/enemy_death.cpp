@@ -20,6 +20,7 @@
 //              flag, or with 0x02000000 / the timed flag (or as a quest
 //              target, +0xD) when 0x803B55F8 holds (an intruder chance)
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "port_check.h"
 #include "ppc_runtime.h"
@@ -37,7 +38,6 @@ using MemoryInline::FlatWrite8;
 constexpr uint32_t kZero = 0x80799100;     // f32 0 (r2 - 0x6E60)
 constexpr uint32_t kMinusOne = 0x80799108; // f32 -1 (r2 - 0x6E58)
 constexpr uint32_t kRestScale = 0x80799118; // f32 (r2 - 0x6E48)
-constexpr uint32_t kSystem = 0x8065AA60;
 
 enum : uint32_t {
     kAlpha = 0x1D4, // f32 visibility (faded out at 0: the work stops, +1 = 0)
@@ -348,7 +348,7 @@ void EnemyDownAction(GuestCall& game, uint32_t sp, uint32_t work, uint32_t actio
     if (!((mode == 10 && sub == 186) || (mode == 11 && sub == 28)))
         return;
 
-    const uint32_t phase = ((MH3_HookedLoad32(kSystem, 12, 0x8012518C) & 127) + FlatRead8(work + 2) * 31) & 127;
+    const uint32_t phase = ((MH3_HookedLoad32(Globals::kSystem, 12, 0x8012518C) & 127) + FlatRead8(work + 2) * 31) & 127;
     const uint32_t which = phase == 0 ? 0 : phase == 64 ? 1 : 255;
 
     if (which == 255)

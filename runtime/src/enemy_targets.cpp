@@ -13,6 +13,7 @@
 //   0x8013DAE0 EnemyAiStepLeave(em, step) -> whether the AI step's table
 //              gave a follow-up
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "guest_fields.h"
 #include "port_check.h"
@@ -55,7 +56,7 @@ enum : uint32_t {
     SlotOf = 0x80343948,
 };
 
-constexpr uint32_t kShared = 0x806BF7E0, kSharedArea = 0x806BF984, kSharedPoint = 0x806BF958;
+constexpr uint32_t kSharedArea = 0x806BF984, kSharedPoint = 0x806BF958;
 
 // `offset` turned by `angle` from the monster: the goal.
 void GoalAround(GuestCall& game, GuestFrame& frame, uint32_t em, float z, uint32_t angle) {
@@ -207,7 +208,7 @@ bool GoalByKind(GuestCall& game, GuestFrame& frame, uint32_t em, uint32_t a, uin
         return true;
     }
     case 2:
-        if (index == 0xFF || R8(kShared) == 0 || R8(em + kArea) != R8(kSharedArea))
+        if (index == 0xFF || R8(Globals::kComrade) == 0 || R8(em + kArea) != R8(kSharedArea))
             return false;
 
         Copy3(em + kGoal, kSharedPoint);

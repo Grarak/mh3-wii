@@ -15,6 +15,7 @@
 // original it would run first is the spin). MH3_TRACE=net prints each close's
 // wait.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "guest_threads.h"
 #include "memory.h"
@@ -28,21 +29,14 @@
 #endif
 
 namespace {
-// Globals (r13 small data).
-enum : uint32_t {
-    kSession = 0x80797170,    // r13 - 0x4170: deleted at close unless +0x60D4
-    kNetSystem = 0x80797180,  // r13 - 0x4160: what +0x660 is released to
-    kConnection = 0x807971A4, // r13 - 0x413C: the server connection
-};
-
 // The network manager.
 enum : uint32_t {
-    kHeld = 0x660,       // u32: released to kNetSystem at close
+    kHeld = 0x660,       // u32: released to Globals::kNetPlatform at close
     kConnected = 0x6E75, // u8: the connection is up, cancel it at close
 };
 
 enum : uint32_t {
-    kSessionKept = 0x60D4, // u32, kSession's: keep it at close
+    kSessionKept = 0x60D4, // u32, Globals::kNetSession's: keep it at close
 };
 
 // The connection.
@@ -61,7 +55,7 @@ enum : uint32_t {
     CancelConnection = 0x8041C948,
     CloseConnection = 0x8041C870,
     End = 0x803D4D84,
-    CloseMessage = 0x805FB2C8, // kNetSystem's vtable +16 argument
+    CloseMessage = 0x805FB2C8, // Globals::kNetPlatform's vtable +16 argument
 };
 
 // Delete through the vtable's deleting destructor (+8, 1).
@@ -102,26 +96,26 @@ void OnlineClose(CpuContext* cpu) {
         call(Begin, {manager});
 
         // The global is read again after each call, as the original does.
-        if (Memory::Read32(kSession)) {
-            call(SessionClose, {Memory::Read32(kSession)});
+        if (Globals::NetSession()) {
+            call(SessionClose, {Globals::NetSession()});
 
-            if (!Memory::Read32(Memory::Read32(kSession) + kSessionKept))
-                if (const uint32_t session = Memory::Read32(kSession))
+            if (!Memory::Read32(Globals::NetSession() + kSessionKept))
+                if (const uint32_t session = Globals::NetSession())
                     call.Virtual(session, kDelete, {1});
         }
 
         if (const uint32_t held = Memory::Read32(manager + kHeld)) {
-            call(Release, {Memory::Read32(kNetSystem), held});
+            call(Release, {Globals::NetPlatform(), held});
             Memory::Write32(manager + kHeld, 0);
         }
 
-        if (Memory::Read32(kConnection)) {
+        if (Globals::GameSpy()) {
             if (Memory::Read8(manager + kConnected)) {
                 cpu->cr &= ~kCrFloatArgs;
-                call.Virtual(Memory::Read32(kNetSystem), kLog, {CloseMessage});
+                call.Virtual(Globals::NetPlatform(), kLog, {CloseMessage});
                 Memory::Write8(manager + kConnected, 0);
-                call(CancelConnection, {Memory::Read32(kConnection)});
-                call(CloseConnection, {Memory::Read32(kConnection)});
+                call(CancelConnection, {Globals::GameSpy()});
+                call(CloseConnection, {Globals::GameSpy()});
             }
 
 #ifdef MH3_DEVELOPMENT
@@ -129,7 +123,7 @@ void OnlineClose(CpuContext* cpu) {
 #endif
 
             GuestThreads::BlockUntil(cpu, [] {
-                return ConnectionBusy(Memory::Read32(kConnection)) == 0;
+                return ConnectionBusy(Globals::GameSpy()) == 0;
             });
 
 #ifdef MH3_DEVELOPMENT
@@ -139,7 +133,7 @@ void OnlineClose(CpuContext* cpu) {
                 std::fprintf(stderr, "MH3 net: online close waited %.1f ms for the connection's worker\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 #endif
 
-            if (const uint32_t connection = Memory::Read32(kConnection))
+            if (const uint32_t connection = Globals::GameSpy())
                 call.Virtual(connection, kDelete, {1});
         }
 

@@ -14,6 +14,7 @@
 // A save file: +0 u32 flags (non-zero: in use), +4 u32 sum of the bytes from
 // +8, then from +0x48 three character records of 0x6000 bytes.
 #include "save_data.h"
+#include "guest_globals.h"
 
 #include "abi_bridge.h"
 #include "guest_call.h"
@@ -22,15 +23,8 @@
 
 namespace {
 
-constexpr uint32_t kSystem = 0x8065AA60;
 constexpr uint32_t kSave = 0x806D8710;
 constexpr uint32_t kSaveNames = 0x80607798; // const char* [6]: the save files' NAND paths
-enum : uint32_t {
-    kSystemCharacterWords = 0x18, // 4 u16 copied from the character's +0x3920
-    kSystemCharacterId = 0x890,   // u32 copied from the character's +0x1C
-    kSystemSaveBuffer = 0x950,    // u32: the save file buffer
-    kSystemCharacter = 0x95C,     // u32: the working character record
-};
 
 enum : uint32_t {
     kSaveName = 0x14,
@@ -65,7 +59,7 @@ constexpr uint32_t kStreams = 4;
 // 0x80049F6C LoadCharacterWork(record): copies a character record into the
 // working character and takes a few of its fields into the system work.
 void LoadCharacterWork(CpuContext* ctx, uint32_t record) {
-    const uint32_t work = Memory::Read32(kSystem + kSystemCharacter);
+    const uint32_t work = Globals::System().character;
     Memory::Write32(ctx->gpr[13] + uint32_t(kWorkingCharacterSda), work);
     {
         GuestFrame frame{ctx, 16};
@@ -73,9 +67,9 @@ void LoadCharacterWork(CpuContext* ctx, uint32_t record) {
     }
 
     for (uint32_t i = 0; i < 4; ++i)
-        Memory::Write16(kSystem + kSystemCharacterWords + 2 * i, Memory::Read16(work + kCharacterWords + 2 * i));
+        Globals::System().seeds[i] = Memory::Read16(work + kCharacterWords + 2 * i);
 
-    Memory::Write32(kSystem + kSystemCharacterId, Memory::Read32(work + kCharacterId));
+    Globals::System().playSeconds = Memory::Read32(work + kCharacterId);
 }
 
 // 0x80049818 NewUserData(): clears the working character and seeds it, and
@@ -83,7 +77,7 @@ void LoadCharacterWork(CpuContext* ctx, uint32_t record) {
 // boot (0x80046CE4) calls it, and the boot task's first step (0x80059648)
 // sets the streams to 0x10 after it, so a new character stores those.
 void NewUserData(CpuContext* ctx) {
-    const uint32_t work = Memory::Read32(kSystem + kSystemCharacter);
+    const uint32_t work = Globals::System().character;
     Memory::Write32(ctx->gpr[13] + uint32_t(kWorkingCharacterSda), work);
     uint16_t seed = 0;
     {
@@ -98,19 +92,19 @@ void NewUserData(CpuContext* ctx) {
         Memory::Write16(work + kCharacterWords + 2 * i, seed);
 
     for (uint32_t i = 0; i < kStreams; ++i)
-        Memory::Write16(kSystem + kSystemCharacterWords + 2 * i, Memory::Read16(work + kCharacterWords + 2 * i));
+        Globals::System().seeds[i] = Memory::Read16(work + kCharacterWords + 2 * i);
 }
 
 // 0x80049F00 UserDataStore(dest): the streams' seeds and system_w+0x890 back
 // into the working character, then the character to `dest`.
 void UserDataStore(CpuContext* ctx, uint32_t dest) {
-    const uint32_t work = Memory::Read32(kSystem + kSystemCharacter);
+    const uint32_t work = Globals::System().character;
     Memory::Write32(ctx->gpr[13] + uint32_t(kWorkingCharacterSda), work);
 
     for (uint32_t i = 0; i < kStreams; ++i)
-        Memory::Write16(work + kCharacterWords + 2 * i, Memory::Read16(kSystem + kSystemCharacterWords + 2 * i));
+        Memory::Write16(work + kCharacterWords + 2 * i, Globals::System().seeds[i]);
 
-    Memory::Write32(work + kCharacterId, Memory::Read32(kSystem + kSystemCharacterId));
+    Memory::Write32(work + kCharacterId, Globals::System().playSeconds);
     GuestFrame frame{ctx, 16};
     GuestCall{ctx}(Memcpy, {dest, work, SaveData::kCharacterSize});
 }
@@ -155,7 +149,7 @@ static void SaveReadRequestPort(CpuContext* ctx) {
         GuestFrame frame{ctx, 16};
         GuestCall game{ctx};
         game.Call<Strcpy>({kSave + kSaveName, Memory::Read32(kSaveNames + 4 * uint32_t(int32_t(file)))});
-        const uint32_t buffer = Memory::Read32(kSystem + kSystemSaveBuffer);
+        const uint32_t buffer = Globals::System().saveBuffer;
         Memory::Write32(kSave + kSaveBuffer, buffer);
 
         if (buffer) {

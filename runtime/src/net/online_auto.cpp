@@ -31,6 +31,7 @@
 // modes, the quest session's phases and events and, while in a circle, its
 // members once a second.
 #include "online_auto.h"
+#include "guest_globals.h"
 #include "net_ctrl.h"
 
 #include "abi_bridge.h"
@@ -52,7 +53,6 @@ namespace {
 
 using namespace NetCtrl;
 
-constexpr uint32_t kPressed = 0x8065BA94; // u16: Psw channel 0's pressed game keys (+0x2C4)
 constexpr uint16_t kKeyA = 0x10;
 
 enum : uint32_t {
@@ -74,7 +74,6 @@ constexpr uint32_t kCirclePost = 0x190; // a circle's posted block: u16 quest, s
 
 // The town menus.
 enum : uint32_t {
-    kLobby = 0x806ACFC4,        // u8 lobby_w: the open menu (0 none)
     kLobbyPressed = 0x806AD048, // u16: their pressed keys
     kCityMenu = 0x806AD070,     // u32: the city list's work
 };
@@ -417,7 +416,7 @@ void RunCircle(CpuContext* cpu, uint32_t work, bool movie) {
         }
 
         // In the gate: its counter's city list, as talking to it.
-        inGate = inside && plan.city >= 0 && Memory::Read8(work + kGateName) && !Memory::Read8(kLobby) && !movie ? inGate + 1 : 0;
+        inGate = inside && plan.city >= 0 && Memory::Read8(work + kGateName) && !Memory::Read8(Globals::kLobby) && !movie ? inGate + 1 : 0;
 
         if (inGate == kGateFrames) {
             if (const uint32_t plw = Cheats::LocalPlayer()) {
@@ -658,10 +657,10 @@ extern "C" void MH3_OnlineScreens(CpuContext* cpu) {
         return;
     }
 
-    const uint16_t pressed = Memory::Read16(kPressed);
-    Memory::Write16(kPressed, pressed | keys);
+    const uint16_t pressed = Globals::PadPressed();
+    Globals::PadPressed() = pressed | keys;
     func_8044E4FC(cpu);
-    Memory::Write16(kPressed, pressed);
+    Globals::PadPressed() = pressed;
 }
 REGISTER_NATIVE_FUNCTION_AS(0x8044E4FC, MH3_OnlineScreens, "OnlineScreens");
 

@@ -1,4 +1,5 @@
 #include "port_check.h"
+#include "guest_globals.h"
 
 #ifdef MH3_DEVELOPMENT
 #include "dev_options.h"
@@ -449,8 +450,6 @@ void RunOutput(CpuContext* ctx, const char* name, Returns returns, void (*origin
 #ifdef MH3_DEVELOPMENT
 namespace {
 
-constexpr uint32_t kStepCounter = 0x8065AA6C;
-
 // A: entries (A:0xADDR[:KIND], from the player's hook, which runs every step):
 // an enemy action, run once, from fuzz-after on, on an active enemy of that
 // kind (+3), one in the current area if any, taken from the enemy works
@@ -500,7 +499,6 @@ void FuzzActions(CpuContext* ctx, const std::vector<std::string>& fuzz) {
         return;
 
     // The active enemies by kind, those of the current area (0x806BB806) first.
-    constexpr uint32_t kCurrentArea = 0x806BB806;
     const uint32_t table = Memory::Read32(0x8065AB04);
     const uint32_t works = table ? Memory::Read32(table + 16 + 3 * 4) : 0;
     const uint32_t count = table ? Memory::Read16(table + 3 * 2) : 0;
@@ -512,7 +510,7 @@ void FuzzActions(CpuContext* ctx, const std::vector<std::string>& fuzz) {
 
         const uint32_t kind = Memory::Read8(p + 3);
 
-        if (Memory::Read8(p + 0x1E1) == Memory::Read8(kCurrentArea))
+        if (Memory::Read8(p + 0x1E1) == Globals::AreaNo())
             byKind[kind] = p;
         else
             byKind.emplace(kind, p);
@@ -567,7 +565,7 @@ void FuzzActions(CpuContext* ctx, const std::vector<std::string>& fuzz) {
             Memory::WriteFloat32(work + 0x24 + 0xA4, 1000.0f);
             const bool listed = !demo.empty() && i / 16 % 4 == 3;
             Memory::Write32(kDemoClock, listed ? demo[(r >> 8) % demo.size()] : (r >> 6) % 0x400);
-            Memory::Write32(kStepCounter, (Memory::Read32(kStepCounter) & ~63u) + 64 + (r >> 20) % 64);
+            Globals::System().stepCounter = (Globals::System().stepCounter & ~63u) + 64 + (r >> 20) % 64;
             game(fn, {work});
             start.Restore();
             GameStep::Restore(clock);
@@ -661,10 +659,10 @@ void FuzzSlow(CpuContext* ctx, char kind, uint32_t work) {
         }
 
         for (uint32_t arg = 0; arg < 2; ++arg) {
-            const uint32_t counter = Memory::Read32(kStepCounter);
+            const uint32_t counter = Globals::System().stepCounter;
 
             for (uint32_t phase = 0; phase < 64; phase += 3) {
-                Memory::Write32(kStepCounter, (counter & ~63u) + 64 + phase);
+                Globals::System().stepCounter = (counter & ~63u) + 64 + phase;
                 game(fn, {work, arg, arg});
                 start.Restore();
                 GameStep::Restore(clock);

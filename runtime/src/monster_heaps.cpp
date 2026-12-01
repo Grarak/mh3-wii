@@ -44,6 +44,7 @@
 //              the files queued (0 when it is loading already, -1 when no
 //              entry or slot is free)
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "memory.h"
 #include "port_check.h"
@@ -55,8 +56,8 @@ namespace {
 constexpr uint32_t kState = 0x806A6A10u, kSlots = kState + 0xDB0, kFreeCounts = kState + 0xF30;
 constexpr uint32_t kClasses = 0x805A22C8u, kModels = 0x805825E0u, kMotions = 0x80582B08u;
 constexpr uint32_t kEntries = 6, kEntryBytes = 24, kSlotBytes = 20;
-constexpr uint32_t kMoveWorks = 0x8065AA60u, kHunterWorkBytes = 0xB20;
-constexpr uint32_t kLayouts = 0x805A23F8u, kClassSizes = 0x805A23E8u, kEffects = kState + 0xE28;
+constexpr uint32_t kHunterWorkBytes = 0xB20;
+constexpr uint32_t kClassSizes = 0x805A23E8u, kEffects = kState + 0xE28;
 constexpr uint32_t kHeapBytes = 0xB6C000, kEffectBytes[]{0, 0x30000, 0x78000, 0xC0000};
 
 int32_t MonsterClass(uint8_t monster) {
@@ -107,12 +108,12 @@ void CountSlotTaken(int32_t heapClass) {
 
 uint32_t SlotClassFree(GuestCall& game, int32_t heapClass) {
     // get_move_work_adrs(2) (0x800CFAF4) and the game mode (0x800CF27C), inline.
-    const uint32_t table = MemoryInline::FlatRead32(kMoveWorks + 0xA4);
+    const uint32_t table = Globals::System().moveWorks;
     uint32_t hunter = table ? MemoryInline::FlatRead32(table + 0x18) : 0;
     const int32_t hunters = int16_t(game.Call<0x800CFB34>({2})); // get_move_work_max
     const uint32_t counts = kFreeCounts + uint32_t(heapClass) * 4;
 
-    if (MemoryInline::FlatRead8(kMoveWorks + 0x25) == 2)
+    if (Globals::System().playMode == 2)
         return MemoryInline::FlatRead8(counts) ? 1 : 0;
 
     for (int32_t i = 0; i < hunters; ++i, hunter += kHunterWorkBytes)
@@ -168,7 +169,7 @@ uint32_t TakeHeapSlot(GuestCall& game, uint8_t monster) {
 
 void SetMonsterHeaps(GuestCall& game, int8_t layout) {
     game.Call<0x800F0DEC>({uint8_t(layout)});
-    const uint32_t row = kLayouts + uint32_t(int32_t(layout) * 6);
+    const uint32_t row = Globals::kQuestLayouts + uint32_t(int32_t(layout) * 6);
     uint32_t needed = 0;
 
     for (uint32_t i = 0; i < 6; ++i)

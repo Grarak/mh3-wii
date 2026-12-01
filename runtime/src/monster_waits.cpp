@@ -74,6 +74,7 @@
 // function; the descriptions of what a monster does
 // were written under earlier labels, wrong for kinds 1-12.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "enemy_work.h"
 #include "game_step.h"
 #include "guest_call.h"
@@ -122,8 +123,6 @@ enum : uint32_t {
     Spark = 0x80306AFC,          // (work, kind)
     Discharge = 0x8010A838,      // (work, kind): 0/7 and 1 start an effect, others nothing
 };
-
-constexpr uint32_t kShellTable = 0x80797020; // shell_set_func_ptr: the shell functions' table
 
 // The countdown at +0x20 by the step's ticks; true once it is below 1.
 bool CountDown(const Em::Enemy& em) {
@@ -328,7 +327,7 @@ void Em030ChargePort(CpuContext* ctx) {
         break;
     case 1:
         if (em.At(20.0f)) {
-            const uint32_t fn = Memory::Read32(Memory::Read32(kShellTable) + 0x58);
+            const uint32_t fn = Memory::Read32(Globals::ShellTable() + 0x58);
             game(fn, {work, uint8_t(frame.Arg(4)) == 1 ? 3u : 2u});
         }
 
@@ -3765,7 +3764,6 @@ void Em026CeilingPort(CpuContext* ctx) {
     GuestCall game{ctx};
     const Em::Enemy em{game, ctx->gpr[3]};
     const uint32_t work = em.work;
-    constexpr uint32_t kNpc = 0x806BF7E0;
 
     switch (em.State()) {
     case 0:
@@ -3780,8 +3778,8 @@ void Em026CeilingPort(CpuContext* ctx) {
         if (em.CountEvery(16)) {
             bool torch = false, found = false;
 
-            if (Memory::Read8(kNpc) != 0 && Memory::Read8(work + 0x1E1) == Memory::Read8(0x806BF984) &&
-                game.Call<0x802D8478>({kNpc}) == 1) { // ai_torch_ck
+            if (Memory::Read8(Globals::kComrade) != 0 && Memory::Read8(work + 0x1E1) == Memory::Read8(0x806BF984) &&
+                game.Call<0x802D8478>({Globals::kComrade}) == 1) { // ai_torch_ck
                 game.Call<0x80050F10>({work + 0x188, 0x806BF958});
                 torch = game.F1() <= 1000000.0f;
             }
@@ -5689,7 +5687,7 @@ void Em024BurstsPort(CpuContext* ctx) {
         for (uint32_t i = 0; i < 3; ++i)
             Memory::WriteFloat32(spot + 4 * i, Memory::ReadFloat32(spot + 4 * i) + Memory::ReadFloat32(work + Em::kPosition + 4 * i));
 
-        const uint32_t fn = Memory::Read32(Memory::Read32(kShellTable) + 0x8C);
+        const uint32_t fn = Memory::Read32(Globals::ShellTable() + 0x8C);
         game(fn, {work, 0, spot, 0x3C}, {1.0f});
     }
 
@@ -5709,10 +5707,9 @@ void Em024ChargePort(CpuContext* ctx) {
     const Em::Enemy em{game, frame.Arg(3)};
     const uint32_t work = em.work, at = frame[0x08];
     const uint8_t kind = uint8_t(frame.Arg(4));
-    constexpr uint32_t kCurrentArea = 0x806BB806; // get_now_areano (0x802AFCE8, inlined)
     constexpr uint32_t kSounds = 0xB14, kSoundId = 0x1A, kDrive = 0x324;
 
-    const auto here = [&] { return Memory::Read8(work + 0x1E1) == Memory::Read8(kCurrentArea); };
+    const auto here = [&] { return Memory::Read8(work + 0x1E1) == Globals::AreaNo(); };
 
     // The sound of a part of the body (shell_se_req 0x800DE360).
     const auto partSound = [&](uint32_t joint) {

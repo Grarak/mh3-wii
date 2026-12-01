@@ -11,6 +11,7 @@
 // directly); its log calls, the objects' own virtuals and the guest's
 // memcpy, memset, memmove, memcmp and rand stay guest calls.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "memory.h"
 
@@ -34,7 +35,6 @@ enum : uint32_t {
     OSReport = 0x804CDCA0,
 };
 
-constexpr uint32_t kPlatformPtr = 0x80797180;
 constexpr uint32_t kUnitMagic = 0x80795E18;  // u16
 constexpr uint32_t kCrcTable = 0x805713E0;   // 256 u16s
 constexpr uint32_t kTimeDefault = 0x8079EC80; // f32
@@ -172,7 +172,7 @@ void Copy(CpuContext* cpu, uint32_t to, uint32_t from, uint32_t length) {
 }
 
 uint32_t Platform() {
-    return Read(kPlatformPtr);
+    return Globals::NetPlatform();
 }
 
 // The platform's byte order hooks: identities on the Wii, taken directly.

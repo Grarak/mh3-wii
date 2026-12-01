@@ -6,6 +6,7 @@
 // always runs and its copy switched or held by buttons became one entry with
 // an "Always" choice.
 #include "cheats.h"
+#include "guest_globals.h"
 
 #include "launcher_cheats.h"
 #include "player_health.h"
@@ -487,7 +488,7 @@ struct Defaults {
 } // namespace
 
 uint32_t MoveWorkCount(Kind kind) {
-    const uint32_t table = Memory::Read32(kSystem + 0xA4);
+    const uint32_t table = Globals::System().moveWorks;
 
     if (table == 0)
         return 0;
@@ -496,7 +497,7 @@ uint32_t MoveWorkCount(Kind kind) {
 }
 
 uint32_t MoveWork(Kind kind, uint32_t index) {
-    const uint32_t table = Memory::Read32(kSystem + 0xA4);
+    const uint32_t table = Globals::System().moveWorks;
 
     if (table == 0 || index >= Memory::Read16(table + 2 * uint32_t(kind)))
         return 0;
@@ -511,7 +512,7 @@ uint32_t MoveWork(Kind kind, uint32_t index) {
 
 uint32_t LocalPlayer() {
     // MyPlayerIndex (0x800CF3E8) reads system_w+0x27.
-    const uint32_t plw = MoveWork(Kind::Player, Memory::Read8(kSystem + 0x27));
+    const uint32_t plw = MoveWork(Kind::Player, Globals::System().myPlayer);
 
     if (plw == 0 || Memory::Read16(plw) != 0x0101)
         return 0;
@@ -539,7 +540,6 @@ bool QuestEndPressed() {
 }
 
 namespace {
-constexpr uint32_t kPsw = 0x8065B7D0; // channel 0's pad work
 constexpr uint32_t kClassicHeld = 0xD6, kClassicPressed = 0xDA;
 
 // The pressed words of the Wii Remote's, the Classic Controller's, the
@@ -548,16 +548,16 @@ constexpr uint32_t kPressedWords[]{0xCA + 4, 0xD6 + 4, 0xFC + 4, 0x2C0 + 4};
 } // namespace
 
 uint16_t Held() {
-    return Memory::Read16(kPsw + kClassicHeld);
+    return Memory::Read16(Globals::kPsw + kClassicHeld);
 }
 
 uint16_t Pressed() {
-    return Memory::Read16(kPsw + kClassicPressed);
+    return Memory::Read16(Globals::kPsw + kClassicPressed);
 }
 
 void ConsumePresses() {
     for (const uint32_t offset : kPressedWords)
-        Memory::Write16(kPsw + offset, 0);
+        Memory::Write16(Globals::kPsw + offset, 0);
 }
 
 void Step(CpuContext*) {

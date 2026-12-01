@@ -35,6 +35,7 @@
 // function; the descriptions of what a monster does
 // were written under earlier labels, wrong for kinds 1-12.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "enemy_work.h"
 #include "game_step.h"
 #include "guest_call.h"
@@ -87,11 +88,10 @@ enum : uint32_t {
     ActionDone94 = 0x80128094,
 };
 
-constexpr uint32_t kShellTable = 0x80797020; // shell_set_func_ptr: the shell functions' table
 constexpr uint32_t kShellThrow = 0x3C;       // (work, params*, kind)
 
 void Throw(GuestCall& game, uint32_t work, uint32_t params, uint32_t kind) {
-    game(Memory::Read32(Memory::Read32(kShellTable) + kShellThrow), {work, params, kind});
+    game(Memory::Read32(Globals::ShellTable() + kShellThrow), {work, params, kind});
 }
 
 // The sound/effect at the spit's angles (the parameters' u16s +0x12, +0x14).
@@ -1091,7 +1091,7 @@ void Em015StormPort(CpuContext* ctx) {
         game.Call<0x80105690>({work, 10, 3, at}, {scale});
     };
 
-    const auto shell = [&](uint32_t side) { game(Memory::Read32(Memory::Read32(kShellTable) + 0x50), {work, side, 0x1E}); };
+    const auto shell = [&](uint32_t side) { game(Memory::Read32(Globals::ShellTable() + 0x50), {work, side, 0x1E}); };
 
     game.Call<0x80050570>({joint});
 

@@ -13,6 +13,7 @@
 // MH3_PORT_CHECK names the ports that send nothing (the NAT type and the
 // address string).
 #include "gamespy.h"
+#include "guest_globals.h"
 
 #include "port_check.h"
 
@@ -114,7 +115,6 @@ constexpr uint32_t kMatchupIps = 0x80797D0C;
 constexpr uint32_t kNatifyActive = 0x80797D18;
 constexpr uint32_t kMappingScheme = 0x80797D1C;
 constexpr uint32_t kNatType = 0x80796858;
-constexpr uint32_t kGameName = 0x80763998;
 constexpr uint32_t kGameNameBytes = 0x32;
 constexpr uint32_t kReceiveBuffer = 0x80764EE0;
 constexpr uint32_t kReceiveBytes = 0x200;
@@ -273,8 +273,8 @@ void SendReport(CpuContext* cpu, uint32_t negotiator) {
     WriteWord(packet + kReportNatType, Memory::Read32(kNatType));
     WriteWord(packet + kReportMapping, Memory::Read32(kMappingScheme));
 
-    if (StringLength(kGameName))
-        Memcpy4(cpu, packet + kReportGameName, kGameName, kGameNameBytes);
+    if (StringLength(Globals::kGameSpyAvailable))
+        Memcpy4(cpu, packet + kReportGameName, Globals::kGameSpyAvailable, kGameNameBytes);
 
     DebugAddress(cpu, Memory::Read32(kMatchupIps));
     SendPacket(cpu, Field(negotiator, kNegotiateSocket), packet, kReportPacketBytes, Memory::Read32(kMatchupIps), kNatnegPort);
@@ -549,8 +549,8 @@ void SendInitPackets(CpuContext* cpu, uint32_t negotiator) {
     SetupLocalIp(cpu, localIp);
     WriteWord(packet + kInitLocalIp, localIp);
     WriteShort(packet + kInitLocalPort, 0);
-    std::strcpy(reinterpret_cast<char*>(Memory::GetPointer(packet + kInitGameName)), reinterpret_cast<const char*>(Memory::GetPointer(kGameName)));
-    const uint32_t length = StringLength(kGameName) + 0x16;
+    std::strcpy(reinterpret_cast<char*>(Memory::GetPointer(packet + kInitGameName)), reinterpret_cast<const char*>(Memory::GetPointer(Globals::kGameSpyAvailable)));
+    const uint32_t length = StringLength(Globals::kGameSpyAvailable) + 0x16;
 
     if (useGamePort && !Field(negotiator, kInitAckReceived)) {
         Memory::Write8(packet + kPacketPortType, 0);

@@ -5,6 +5,7 @@
 // thread switched out keeps its registers on its own host thread and waits
 // there until SelectThread picks it again.
 #include "guest_threads.h"
+#include "guest_globals.h"
 
 #include "abi_bridge.h"
 #include "fatal.h"
@@ -37,7 +38,6 @@ enum : uint32_t {
     kCurrentContext = 0x800000D4,       // OSContext* OS_CURRENT_CONTEXT
     kActiveHead = 0x800000DC,           // OSThread* the active thread list's head
     kActiveTail = 0x800000E0,           // and tail
-    kCurrentThread = 0x800000E4,        // OSThread* __OSCurrentThread
     kRunQueue = 0x8074FE70,             // OSThreadQueue[32]: head, tail per priority
     kIdleContext = 0x8074FF70,          // the context the idle loop runs on
     kSwitchThreadCallback = 0x80796480, // void (*)(OSThread* from, OSThread* to)
@@ -69,7 +69,6 @@ enum : uint32_t {
 enum : uint16_t {
     kReady = 1,
     kRunning = 2,
-    kWaiting = 4,
     kMoribund = 8
 };
 
@@ -329,8 +328,8 @@ void Resume(CpuContext* cpu, Record* me, uint32_t next);
 uint32_t RunNext(CpuContext* cpu) {
     Write32(kRunQueueHint, 0);
     const uint32_t next = Dequeue();
-    Call(cpu, Read32(kSwitchThreadCallback), {Read32(kCurrentThread), next});
-    Write32(kCurrentThread, next);
+    Call(cpu, Read32(kSwitchThreadCallback), {Globals::CurrentThread(), next});
+    Globals::CurrentThread() = next;
     Call(cpu, OSSetCurrentContext, {next});
     return next;
 }
@@ -395,7 +394,7 @@ void Select(CpuContext* cpu, bool yield) {
     if (self && self->left)
         MH3Fatal("A guest thread selected again after it ended");
 
-    const uint32_t current = Read32(kCurrentThread);
+    const uint32_t current = Globals::CurrentThread();
 
     // OSGetCurrentContext: an interrupt callback's own context switches nothing.
     if (Read32(kCurrentContext) != current)
@@ -431,7 +430,7 @@ void Select(CpuContext* cpu, bool yield) {
 
     if (!Read32(kRunQueueBits)) {
         Call(cpu, Read32(kSwitchThreadCallback), {current, 0});
-        Write32(kCurrentThread, 0);
+        Globals::CurrentThread() = 0;
         Call(cpu, OSSetCurrentContext, {kIdleContext});
 
         if (!OnGameHost()) {
@@ -465,7 +464,7 @@ void SleepOnQueue(CpuContext* cpu, Register enlist) {
 // Whether the current thread can switch: not held, and not in an interrupt
 // callback's context.
 bool CanSwitch() {
-    const uint32_t current = Read32(kCurrentThread);
+    const uint32_t current = Globals::CurrentThread();
     return current && int32_t(Read32(kReschedule)) <= 0 && Read32(kCurrentContext) == current && PpcThread::CurrentThread() == PpcThread::Game;
 }
 
@@ -579,7 +578,7 @@ extern "C" void MH3_OSExitThread(CpuContext* cpu) {
     GuestFrame frame(cpu, 16);
     const uint32_t msr = cpu->msr;
     cpu->msr &= ~0x8000u; // OSDisableInterrupts
-    const uint32_t current = Read32(kCurrentThread);
+    const uint32_t current = Globals::CurrentThread();
     Call(cpu, OSClearContext, {current});
 
     if (!(Memory::Read16(current + kAttributes) & 1)) {

@@ -9,15 +9,15 @@
 // Float math follows the PPC code exactly: each fmuls rounds to single in the
 // order the game multiplies, and fctiwz truncates toward zero.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "game_step.h"
 #include "memory.h"
 #include <initializer_list>
 
 namespace {
 
-constexpr uint32_t kFrameRate = 0x8065B4D0; // f32 frames per second
 float FrameRate() {
-    return Memory::ReadFloat32(kFrameRate);
+    return Globals::System().frameRate;
 }
 
 float F32(uint32_t address) {
@@ -182,7 +182,6 @@ extern "C" void MH3_QuestResultInit(CpuContext* ctx) {
     const int32_t result = int32_t(saved.gpr[4]);
     PushFrame(ctx, saved.gpr[1]);
     Guest game{ctx};
-    constexpr uint32_t kQuestResultWork = 0x8066C668; // get_qResult_work, inlined
     constexpr uint32_t kVsUserWork = 0x8066CAA0;      // get_vsUser_work(n), inlined: n < 2
 
     Memory::Write32(self + 0x2FF0, uint32_t(result));
@@ -192,8 +191,8 @@ extern "C" void MH3_QuestResultInit(CpuContext* ctx) {
 
     if (result == 1) {
         bool newRecord = false;
-        const uint32_t questTime = Memory::Read32(kQuestResultWork + 0x148);
-        const uint32_t slot = uint32_t(int32_t(int16_t(Memory::Read16(kQuestResultWork + 0x1E0) - 9000)) * 4);
+        const uint32_t questTime = Memory::Read32(Globals::kQuestResult + 0x148);
+        const uint32_t slot = uint32_t(int32_t(int16_t(Memory::Read16(Globals::kQuestResult + 0x1E0) - 9000)) * 4);
 
         for (int32_t i = 0; i < int32_t(Memory::Read8(self + 7)); ++i) {
             // 0x8039D12C, inlined: reset the player's result row.

@@ -11,6 +11,7 @@
 //              slot set (0x80343BD8) to its kind's icon (0x80343A38 of kind
 //              +3 and variant +0xA) and mark (+0x1E1)
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "memory.h"
 #include "port_check.h"
@@ -19,7 +20,6 @@
 
 namespace {
 
-constexpr uint32_t kTable = 0x806A7960u;
 constexpr uint32_t kEntry = 0x44, kCount = 0x80;
 
 bool Active(uint32_t entry) {
@@ -32,7 +32,7 @@ void Update(CpuContext* ctx) {
     GuestCall game{ctx};
 
     for (uint32_t i = 0; i < kCount; ++i) {
-        const uint32_t entry = kTable + i * kEntry;
+        const uint32_t entry = Globals::kSummons + i * kEntry;
 
         if (Active(entry))
             game.Call<0x80143EA0>({entry});
@@ -54,7 +54,7 @@ void Icons(CpuContext* ctx) {
     }
 
     for (uint32_t i = 0; i < kCount; ++i) {
-        const uint32_t entry = kTable + i * kEntry;
+        const uint32_t entry = Globals::kSummons + i * kEntry;
 
         if (!Active(entry) || MemoryInline::FlatRead8(entry + 9) == 0xFF)
             continue;

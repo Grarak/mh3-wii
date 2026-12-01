@@ -14,6 +14,7 @@
 
 #include "abi_bridge.h"
 #include "memory.h"
+#include "guest_globals.h"
 
 #include <cstdint>
 #include <string_view>
@@ -360,12 +361,9 @@ void StepPlayer();
 void StepMonsters();
 void StepMovementCodes();
 
-// The game's data.
-constexpr uint32_t kSystem = 0x8065AA60; // system_w
-
 // The character's save data (the userdata), 0 before one is loaded.
 inline uint32_t UserData() {
-    return Memory::Read32(kSystem + 0x95C);
+    return Globals::System().character;
 }
 
 // Move work: the game's lists of players, monsters and other movers, each

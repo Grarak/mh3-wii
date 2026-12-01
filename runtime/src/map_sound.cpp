@@ -10,6 +10,7 @@
 // repeat at the same rate at any step length, while the following still runs
 // every step. At the stock 1/30 s step both are the original.
 #include "game_step.h"
+#include "guest_globals.h"
 #include "port_check.h"
 #include "guest_call.h"
 
@@ -17,7 +18,6 @@
 
 namespace {
 
-constexpr uint32_t kSeWork = 0x80796E38;     // se_w*: r13-17576
 constexpr uint32_t kSeShell = 0x292E0;       // se_w: shell se object (_se_w*)
 constexpr uint32_t kSeLoopHandles = 0x292E4; // se_w: looping source handles [n]
 constexpr uint32_t kAreaNow = 0x2927E;       // this: u8 current area
@@ -109,7 +109,7 @@ static void MapSoundUpdatePort(CpuContext* ctx) {
         const uint8_t area = uint8_t(game.Call<GetNowAreaNo>());
         Memory::Write8(self + kAreaNow, area);
 
-        if (Memory::Read32(Memory::Read32(kSeWork) + kSeShell) == 0)
+        if (Memory::Read32(Globals::SeWork() + kSeShell) == 0)
             game.Call<ClearMapSounds>({0});
         else if (Memory::Read8(self + kAreaPrev) != area)
             game.Call<ChangeArea>();
@@ -123,7 +123,7 @@ static void MapSoundUpdatePort(CpuContext* ctx) {
     uint32_t shell;
 
     if (table == 0) {
-        shell = Memory::Read32(Memory::Read32(kSeWork) + kSeShell);
+        shell = Memory::Read32(Globals::SeWork() + kSeShell);
 
         if (shell == 0)
             game.Call<ClearMapSounds>({0});
@@ -137,7 +137,7 @@ static void MapSoundUpdatePort(CpuContext* ctx) {
         if (Memory::Read32(table) == 0 || Memory::Read32(table + 4) == 0)
             return;
 
-        shell = Memory::Read32(Memory::Read32(kSeWork) + kSeShell);
+        shell = Memory::Read32(Globals::SeWork() + kSeShell);
 
         if (shell == 0)
             return;
@@ -244,7 +244,7 @@ static void MapSoundUpdatePort(CpuContext* ctx) {
                     const uint8_t handle = uint8_t(game.Call<AllocLoopHandle>());
 
                     if (handle != 255) {
-                        Memory::Write32(Memory::Read32(kSeWork) + kSeLoopHandles + handle * 4, slot);
+                        Memory::Write32(Globals::SeWork() + kSeLoopHandles + handle * 4, slot);
                         Memory::Write8(source + kLoopHandle, handle);
                     }
                 }

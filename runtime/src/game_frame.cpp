@@ -12,6 +12,7 @@
 // The phase byte (0x8065AA83) records how far the frame got (1 started,
 // 2 logic, 3 draw, 4 done).
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "runtime/native/adapters/model_catalog_bridge.h"
 #include "cheats.h"
 #include "monster_control.h"
@@ -70,13 +71,6 @@ extern "C" void mh3_io_trace_frame(int enabled, int loading_screen); // vita/io_
 #endif
 
 namespace {
-
-constexpr uint32_t kSystem = 0x8065AA60; // game system flags
-enum : uint32_t {
-    kBootState = 0x22,   // u8 0x8065AA82: 0 boot, 1-2 running
-    kFramePhase = 0x23,  // u8 0x8065AA83
-    kScreenGrab = 0x872, // u8 0x8065B2D2: copy the grabbed screen back to the EFB
-};
 
 enum : uint32_t {
     WPADDisconnect = 0x804EEF40,
@@ -222,7 +216,7 @@ void MH3FrameSplitCall(unsigned kind) {
     if (PpcThread::CurrentThread() == PpcThread::Worker)
         return;
 
-    const unsigned phase = Memory::Read8(kSystem + kFramePhase);
+    const unsigned phase = Globals::System().framePhase;
     ++splitCalls[kind][phase < 5 ? phase : 0];
 }
 
@@ -550,8 +544,8 @@ void GameSideSection(CpuContext* ctx, bool render) {
 
     call(TickFades);
 
-    if (render && Memory::Read8(kSystem + kScreenGrab)) {
-        Memory::Write8(kSystem + kScreenGrab, 0);
+    if (render && Globals::System().screenGrab) {
+        Globals::System().screenGrab = 0;
         call(RestoreGrabbedScreen);
     }
 
@@ -632,8 +626,8 @@ extern "C" void MH3_GameFrame(CpuContext* ctx) {
     call(WPADDisconnect, {2});
     call(WPADDisconnect, {3});
     call(PollControllers);
-    Memory::Write8(kSystem + kFramePhase, 1);
-    const uint8_t boot = Memory::Read8(kSystem + kBootState);
+    Globals::System().framePhase = 1;
+    const uint8_t boot = Globals::System().bootState;
 
     // FrameSetup already latched admission before this logic step. Completing
     // a notification during logic does not reopen a skipped frame's payload.
@@ -648,7 +642,7 @@ extern "C" void MH3_GameFrame(CpuContext* ctx) {
 
         call(DiscErrorPause);
         call(NetworkResetCheck);
-        Memory::Write8(kSystem + kFramePhase, 2);
+        Globals::System().framePhase = 2;
 #ifdef MH3_DEVELOPMENT
         static uint32_t logicSteps = 0;
         static const uint32_t probeAt = uint32_t(StepProbeOptions().Number("step", 0));
@@ -741,7 +735,7 @@ extern "C" void MH3_GameFrame(CpuContext* ctx) {
         call(GrabScreen);
         call(ResetFade);
         call(TickSystemTimers);
-        Memory::Write8(kSystem + kFramePhase, 3);
+        Globals::System().framePhase = 3;
         MH3_SPLIT(logic);
 
         // The overlapped draw started before the first frame began
@@ -782,10 +776,10 @@ extern "C" void MH3_GameFrame(CpuContext* ctx) {
         call(OverlayHook);
     } else if (boot == 0) {
         call(StartBootTask, {BootTask, 0});
-        Memory::Write8(kSystem + kBootState, 1);
+        Globals::System().bootState = 1;
     }
 
-    Memory::Write8(kSystem + kFramePhase, 4);
+    Globals::System().framePhase = 4;
 #ifdef MH3_DEVELOPMENT
     split.End();
 #endif

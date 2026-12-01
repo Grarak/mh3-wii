@@ -8,6 +8,7 @@
 // done. A request starts only when the others allow it: kind 2 waits for
 // all others to end and holds every other kind back while it waits.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "memory.h"
 
@@ -34,7 +35,6 @@ enum : uint32_t {
     SessionEvent = 0x803DC5AC,
 };
 
-constexpr uint32_t kPlatformPtr = 0x80797180;
 constexpr uint32_t kCrFloatArgs = 1u << (31 - 6);
 constexpr uint32_t kManagerVtable = 0x805FB0C8;
 constexpr uint32_t kRequestSerial = 0x80797160; // the next request's serial
@@ -107,7 +107,7 @@ uint32_t Arg(CpuContext* cpu, int n) {
 }
 
 uint32_t Platform() {
-    return Read(kPlatformPtr);
+    return Globals::NetPlatform();
 }
 
 double Now(CpuContext* cpu) {
@@ -550,7 +550,6 @@ void DerivedRequestReset(uint32_t request) {
 }
 
 constexpr uint32_t kDerivedVtable = 0x805FB8B0;
-constexpr uint32_t kBigSingleton = 0x807971A4;
 
 // 0x803D6D28 / 0x803D6C18.
 uint32_t DerivedRequestConstruct(CpuContext* cpu, uint32_t request) {
@@ -623,7 +622,7 @@ uint32_t DerivedConstruct(CpuContext* cpu, uint32_t manager) {
             game.Call<0x803FCCB0>({object});
     }
 
-    if (!Read(kBigSingleton)) {
+    if (!Globals::GameSpy()) {
         if (const uint32_t object = game.Call<OperatorNew>({0x44A0}))
             game.Call<0x8041CB00>({object});
     }
@@ -1098,7 +1097,7 @@ REGISTER_NATIVE_FUNCTION_AS(0x803D6A9C, MH3_NetPlayerDestroy, "NetPlayerDestroy"
 
 // 0x803D6AFC: the matchmaking object (0x44A0 bytes), once created.
 extern "C" void MH3_NetMatchmaking(CpuContext* cpu) {
-    cpu->gpr[3] = Read(kBigSingleton);
+    cpu->gpr[3] = Globals::GameSpy();
 }
 REGISTER_NATIVE_FUNCTION_AS(0x803D6AFC, MH3_NetMatchmaking, "NetMatchmaking");
 

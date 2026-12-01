@@ -30,6 +30,7 @@
 // `movie skip` (SkipMovie) makes the next finish check say so, once no frame
 // is pending (Movie_cut's condition).
 #include "movie_draw.h"
+#include "guest_globals.h"
 
 #include "abi_bridge.h"
 #include "audio/sound_engine.h"
@@ -58,7 +59,6 @@ enum : uint32_t {
     kFrameDrawn = 0x1A4,  // u8
 };
 
-constexpr uint32_t kResetting = 0x8065AA65;   // u8: reset/fade-out in progress
 constexpr uint32_t kSourceFile = 0x80604BE0;  // "movie.cpp"
 constexpr uint32_t kDecodeError = 0x80604C2C; // "Failed to decode video data"
 
@@ -148,7 +148,7 @@ static void MovieDrawFrame(CpuContext* ctx) {
     const uint32_t frames = FramesToDecode();
 
     for (uint32_t i = 0; i < frames; ++i) {
-        if (Memory::Read8(kResetting) == 0) {
+        if (Globals::System().resetting == 0) {
             if (call(DecodeFrame) == 1) {
                 ctx->cr &= ~(1u << (31 - 6)); // crclr 6: no float varargs
                 call(OSPanic, {kSourceFile, 0x11A, kDecodeError});

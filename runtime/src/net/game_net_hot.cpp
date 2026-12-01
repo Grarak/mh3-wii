@@ -7,6 +7,7 @@
 // game manager's update and connection events. Their callees elsewhere in
 // the library stay guest calls.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "memory.h"
 
@@ -54,19 +55,14 @@ enum : uint32_t {
 };
 
 // Singletons (r13 data).
-constexpr uint32_t kPlatformPtr = 0x80797180;
-constexpr uint32_t kPat = 0x80797170;     // the Pat lobby client (0xD640 bytes)
 constexpr uint32_t kLibrary = 0x80797184; // the net library's system object
 constexpr uint32_t kVoice = 0x80797200;
 constexpr uint32_t kFmp = 0x80797178;
 constexpr uint32_t kDwc = 0x80797198;
-constexpr uint32_t kLayers = 0x80797190;  // the lobby layers' holder
-constexpr uint32_t kGameSpy = 0x807971A4; // the GameSpy interface (0x44A0 bytes)
 constexpr uint32_t kGt2Socket = 0x807971A0;
 constexpr uint32_t kGt2Connections = 0x806D5AD0; // 3
 constexpr uint32_t kNatResult = 0x806D5AE0;
 constexpr uint32_t kNatDone = 0x806D5AE4;
-constexpr uint32_t kBusClock = 0x800000F8;
 
 constexpr uint32_t kCrFloatArgs = 1u << (31 - 6);
 
@@ -103,7 +99,7 @@ uint32_t Arg(CpuContext* cpu, int n) {
 }
 
 uint32_t Platform() {
-    return Read(kPlatformPtr);
+    return Globals::NetPlatform();
 }
 
 double Now(CpuContext* cpu) {
@@ -137,7 +133,7 @@ void ClockAdvance(CpuContext* cpu, uint32_t clock, uint32_t last) {
     }
 
     const uint32_t tick = game.Call<OSGetTick>();
-    const uint32_t micros = ((tick - Read(last)) << 3) / (Read(kBusClock) / 500000);
+    const uint32_t micros = ((tick - Read(last)) << 3) / (Globals::BusClock() / 500000);
 
     if (micros <= 1000)
         return;
@@ -157,8 +153,8 @@ void LibraryUpdate(CpuContext* cpu, uint32_t library) {
     if (Read(kLibrary))
         game.Virtual(Read(kLibrary), 0xC);
 
-    if (Read(kPat))
-        game.Call<0x803FD3A8>({Read(kPat)});
+    if (Globals::NetSession())
+        game.Call<0x803FD3A8>({Globals::NetSession()});
 
     const uint32_t flags = Read(library + 0x10);
 
@@ -249,14 +245,14 @@ void ReceivedCallback(CpuContext* cpu, uint32_t connection, uint32_t data, int32
         return;
     }
 
-    if (!Read(kGameSpy)) {
+    if (!Globals::GameSpy()) {
         Log(cpu, 0xC, {3, 0x80603A90});
         return;
     }
 
     for (uint32_t slot = 0; slot < 3; ++slot) {
         if (Read(kGt2Connections + slot * 4) == connection) {
-            PeerReceived(cpu, Read(kGameSpy), slot, data, uint32_t(length));
+            PeerReceived(cpu, Globals::GameSpy(), slot, data, uint32_t(length));
             return;
         }
     }
@@ -1026,7 +1022,7 @@ void CircleUpdate(CpuContext* cpu, uint32_t layer) {
     StepTable(cpu, layer, 0xC, 12, 0x803EFAF4, 0x803EFAE0, 0x803F0288);
     StepTable(cpu, layer, 0x184, 9, 0x803F0F30, 0x803F0E2C, 0x803F0E40);
 
-    if (!Read(kPat) || !game.Call<LockedFlag>({Read(kPat)}) || !game.Call<0x803F0DB0>({Read(kPat)}))
+    if (!Globals::NetSession() || !game.Call<LockedFlag>({Globals::NetSession()}) || !game.Call<0x803F0DB0>({Globals::NetSession()}))
         return;
 
     if (!Byte(layer + 0x39D) || Read(layer + 0x34))
@@ -1037,7 +1033,7 @@ void CircleUpdate(CpuContext* cpu, uint32_t layer) {
 
     SetF(layer + 0x398, float(Now(cpu)));
     const uint32_t at = Read(layer + 0x3F8);
-    game.Call<0x804039AC>({Read(kPat), at, layer + at + 0x400, Read(layer + 0x3FC) & 0xFFFF});
+    game.Call<0x804039AC>({Globals::NetSession(), at, layer + at + 0x400, Read(layer + 0x3FC) & 0xFFFF});
     Memory::Write8(layer + 0x39D, 0);
 }
 
@@ -1146,7 +1142,7 @@ bool MemberId(CpuContext* cpu, uint32_t manager, uint8_t member, uint32_t id) {
 }
 
 uint32_t Layer(CpuContext* cpu) {
-    const uint32_t layers = Read(kLayers);
+    const uint32_t layers = Globals::NetLayers();
     return layers ? GuestCall{cpu}.Call<0x8041A5E4>({layers, 0}) : 0;
 }
 
@@ -1193,9 +1189,9 @@ int32_t PeerMember(CpuContext* cpu, uint32_t manager, int8_t peer) {
 void ManagerNotify(CpuContext* cpu, uint32_t manager, uint32_t event, int8_t member, int32_t code, uint32_t value, uint32_t info, uint32_t param) {
     GuestCall game{cpu};
 
-    if (code < 0 && info && event != 0x1C && event != 0x23 && event != 0xC && Read(kPat)) {
-        if (game.Call<0x803FD818>({Read(kPat), 0})) {
-            game.Call<0x803FD840>({Read(kPat), 0x80050031, info});
+    if (code < 0 && info && event != 0x1C && event != 0x23 && event != 0xC && Globals::NetSession()) {
+        if (game.Call<0x803FD818>({Globals::NetSession(), 0})) {
+            game.Call<0x803FD840>({Globals::NetSession(), 0x80050031, info});
             code = ReadInt(info);
         }
     }
@@ -1300,10 +1296,10 @@ void GameManagerUpdate(CpuContext* cpu, uint32_t manager) {
     if (Read(manager + 0x65C))
         game.Call<UdpMove>({Read(manager + 0x65C)});
 
-    if (Read(kGameSpy) && Byte(manager + 0x6E75) && int32_t(game.Call<0x8041D364>({Read(kGameSpy)})) < 0) {
+    if (Globals::GameSpy() && Byte(manager + 0x6E75) && int32_t(game.Call<0x8041D364>({Globals::GameSpy()})) < 0) {
         GuestFrame frame(cpu, 0x30);
         const uint32_t error = frame[0x14], copy = frame[0x8];
-        game.Call<0x8041D614>({Read(kGameSpy), error});
+        game.Call<0x8041D614>({Globals::GameSpy(), error});
 
         if (Read(error + 4) == 0x4B) {
             game(Read(manager + 4), {3, 0, Read(error), 1, error, Read(manager + 8)});
@@ -1311,8 +1307,8 @@ void GameManagerUpdate(CpuContext* cpu, uint32_t manager) {
             for (uint32_t i = 0; i < 12; i += 4)
                 Write(copy + i, Read(error + i));
 
-            game.Virtual(Read(kPat), 0x290, {copy});
-            game.Call<0x8041D638>({Read(kGameSpy)});
+            game.Virtual(Globals::NetSession(), 0x290, {copy});
+            game.Call<0x8041D638>({Globals::GameSpy()});
         }
     }
 
@@ -1351,7 +1347,7 @@ void GameManagerUpdate(CpuContext* cpu, uint32_t manager) {
         Write(manager + 0x7A4, 0);
     }
 
-    game.Call<0x80402C08>({Read(kPat), Read(manager + 0x41C), binary, changes});
+    game.Call<0x80402C08>({Globals::NetSession(), Read(manager + 0x41C), binary, changes});
 }
 
 // Members' ids at +0xC1B0 (16 bytes each) and the pair states at +0xC7F0
@@ -1379,7 +1375,7 @@ void CheckPairs(CpuContext* cpu, uint32_t layer, int32_t self, uint32_t from, ui
         if (int32_t(member) == self || !Present(layer, member) || !MemberIdOf(layer, member))
             continue;
 
-        if (Byte(PairState(layer, uint32_t(self), member)) == 1 && Read(kGameSpy) && int8_t(PeerState(Read(kGameSpy), MemberIdOf(layer, member))) < 1) {
+        if (Byte(PairState(layer, uint32_t(self), member)) == 1 && Globals::GameSpy() && int8_t(PeerState(Globals::GameSpy(), MemberIdOf(layer, member))) < 1) {
             Memory::Write8(PairState(layer, uint32_t(self), member), 4);
             Memory::Write8(PairState(layer, member, uint32_t(self)), 4);
             game.Call<0x803EED04>({layer, MemberIdOf(layer, uint32_t(self)), MemberIdOf(layer, member), 4});
@@ -1387,12 +1383,12 @@ void CheckPairs(CpuContext* cpu, uint32_t layer, int32_t self, uint32_t from, ui
     }
 
     if (!Read(to)) {
-        if (Read(from) && Read(from) == MemberIdOf(layer, uint32_t(SelfMember(layer))) && Read(kGameSpy) && !game.Call<0x8041DABC>({Read(kGameSpy)})) {
+        if (Read(from) && Read(from) == MemberIdOf(layer, uint32_t(SelfMember(layer))) && Globals::GameSpy() && !game.Call<0x8041DABC>({Globals::GameSpy()})) {
             game.Call<0x803EED04>({layer, Read(from), Read(to), 3});
             Write(from, 0);
             Write(to, 0);
         }
-    } else if (!Byte(done) && Read(to) == MemberIdOf(layer, uint32_t(SelfMember(layer))) && Read(kGameSpy) && !game.Call<0x8041DABC>({Read(kGameSpy)})) {
+    } else if (!Byte(done) && Read(to) == MemberIdOf(layer, uint32_t(SelfMember(layer))) && Globals::GameSpy() && !game.Call<0x8041DABC>({Globals::GameSpy()})) {
         const int32_t other = int8_t(game.Call<0x803EEE30>({layer, Read(from)}));
 
         if (other < 0 || SelfMember(layer) < 0) {
@@ -1401,9 +1397,9 @@ void CheckPairs(CpuContext* cpu, uint32_t layer, int32_t self, uint32_t from, ui
             Write(to, 0);
         } else {
             const uint32_t own = uint32_t(SelfMember(layer));
-            Memory::Write8(PairState(layer, uint32_t(other), own), uint8_t(game.Call<0x8041DAC4>({Read(kGameSpy)})));
-            Memory::Write8(PairState(layer, own, uint32_t(other)), uint8_t(game.Call<0x8041DAC4>({Read(kGameSpy)})));
-            const int32_t state = int8_t(game.Call<0x8041DAC4>({Read(kGameSpy)}));
+            Memory::Write8(PairState(layer, uint32_t(other), own), uint8_t(game.Call<0x8041DAC4>({Globals::GameSpy()})));
+            Memory::Write8(PairState(layer, own, uint32_t(other)), uint8_t(game.Call<0x8041DAC4>({Globals::GameSpy()})));
+            const int32_t state = int8_t(game.Call<0x8041DAC4>({Globals::GameSpy()}));
             game.Call<0x803EED04>({layer, Read(from), Read(to), uint32_t(state)});
             Memory::Write8(done, 1);
         }
@@ -1427,7 +1423,7 @@ void LobbyUpdate(CpuContext* cpu, uint32_t layer) {
         GuestFrame frame(cpu, 0x140);
         const uint32_t status = frame[0x8];
         game.Call<0x803EB694>({layer, status, layer + 0x450});
-        game.Call<0x80403948>({Read(kPat), status});
+        game.Call<0x80403948>({Globals::NetSession(), status});
         Memory::Write8(layer + 0x3D2, 0);
     }
 
@@ -1487,10 +1483,10 @@ void LobbyUpdate(CpuContext* cpu, uint32_t layer) {
             if (recorded > 0)
                 encoded = int32_t(game.Call<0x803E1978>({layer, output, 0x2F4, input, uint32_t(recorded)}));
 
-            if (encoded > 0 && Read(kLayers) && game.Call<0x8041A358>({Read(kLayers), 0})) {
+            if (encoded > 0 && Globals::NetLayers() && game.Call<0x8041A358>({Globals::NetLayers(), 0})) {
                 for (uint32_t member = 0; member < kMembers; ++member)
                     if (VoiceTarget(cpu, layer, member))
-                        game.Call<0x803DF1E4>({game.Call<0x8041A358>({Read(kLayers), 0}), output, uint32_t(encoded), 0, uint32_t(int32_t(Signed(layer + member + 0xEF00)))});
+                        game.Call<0x803DF1E4>({game.Call<0x8041A358>({Globals::NetLayers(), 0}), output, uint32_t(encoded), 0, uint32_t(int32_t(Signed(layer + member + 0xEF00)))});
             }
         }
 
@@ -1509,7 +1505,7 @@ void LobbyUpdate(CpuContext* cpu, uint32_t layer) {
     if (!Byte(done) && (Read(to) || Read(from)))
         return;
 
-    if (!Read(kGameSpy) || game.Call<0x8041C838>({Read(kGameSpy)}) != 1)
+    if (!Globals::GameSpy() || game.Call<0x8041C838>({Globals::GameSpy()}) != 1)
         return;
 
     // The host's own unlinked pair first.
@@ -1527,7 +1523,7 @@ void LobbyUpdate(CpuContext* cpu, uint32_t layer) {
             Write(from, MemberIdOf(layer, uint32_t(SelfMember(layer))));
             Write(to, Read(id));
             Memory::Write8(done, 0);
-            game.Call<0x8041D9C4>({Read(kGameSpy), layer + 0xC1B0 + uint32_t(SelfMember(layer)) * 16, id});
+            game.Call<0x8041D9C4>({Globals::GameSpy(), layer + 0xC1B0 + uint32_t(SelfMember(layer)) * 16, id});
             break;
         }
     }

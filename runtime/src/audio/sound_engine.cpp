@@ -4,6 +4,7 @@
 // labels are in symbols.txt; the translated originals are the port checks'
 // reference (MH3_PORT_CHECK=SoundFrame,SeTick,...).
 #include "sound_engine.h"
+#include "guest_globals.h"
 
 #include "g3d_native.h"
 #include "guest_call.h"
@@ -614,7 +615,7 @@ void SeFrame(CpuContext* cpu) {
 // previous one, the new one the value).
 void StepStreamGains() {
     FlatWrite32(kStreamGainAOld, FlatRead32(kStreamGainA));
-    FlatWrite32(kStreamGainA, FlatRead32(kStreamGainANew));
+    FlatWrite32(kStreamGainA, Globals::StreamGain());
     FlatWrite32(kStreamGainBOld, FlatRead32(kStreamGainB));
     FlatWrite32(kStreamGainB, FlatRead32(kStreamGainBNew));
 }

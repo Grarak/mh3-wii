@@ -4,6 +4,7 @@
 // is a wrapper around the translated function that changes its arguments,
 // results or the fields it wrote.
 #include "cheats.h"
+#include "guest_globals.h"
 
 #include "abi_bridge.h"
 #include "port_check.h"
@@ -31,10 +32,8 @@ using Cheats::Toggled;
 using Cheats::Value;
 
 // The quest work (r13 - 0x41E0).
-constexpr uint32_t kQuestPointer = 0x80797100;
-
 uint32_t Quest() {
-    return Memory::Read32(kQuestPointer);
+    return Globals::QuestWork();
 }
 
 // Quest work fields.
@@ -46,7 +45,6 @@ enum : uint32_t {
 };
 
 // The gathering spots (r13 - 0x41C8): +0x1C the spots, +0x20 their count.
-constexpr uint32_t kSpotsPointer = 0x80797118;
 constexpr uint32_t kSpotSize = 0x224;
 
 // Spot fields: u16 counts, 0xFFFF for no limit.
@@ -271,7 +269,7 @@ struct SpotCounts {
 extern "C" void func_803BAC14(CpuContext* ctx);
 
 extern "C" void MH3_CheatGather(CpuContext* ctx) {
-    const uint32_t spots = Memory::Read32(kSpotsPointer);
+    const uint32_t spots = Globals::GatherSpots();
 
     if ((!On(Id::InfiniteGathering) && !On(Id::InfiniteCarving)) || spots == 0) {
         func_803BAC14(ctx);

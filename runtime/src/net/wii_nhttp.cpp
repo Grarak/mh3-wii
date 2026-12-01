@@ -11,6 +11,7 @@
 // connection alive. SO, SSL, NCD, OS and the guest's memcpy and memset stay
 // guest calls.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "memory.h"
 
@@ -82,7 +83,6 @@ enum : uint32_t {
     kBoundary = 0x805754B0,    // "--" and 18 characters
     kDivisors = 0x805754C8,    // 1000000000 .. 10
     kBase64 = 0x806313F8,
-    kCurrentThread = 0x800000E4,
 };
 
 // Text the requests are made of.
@@ -399,7 +399,7 @@ void ResetGlobals(uint32_t globals) {
 }
 
 // 0x8051BD68: the globals, set up on first use.
-uint32_t Globals() {
+uint32_t NhttpGlobals() {
     if (!Read(kGlobalsPtr)) {
         Write(kGlobalsPtr, kGlobals);
         ResetGlobals(kGlobals);
@@ -415,13 +415,13 @@ uint32_t Globals() {
 
 // 0x80514C68: the allocator NHTTPStartup took (none: 0).
 uint32_t Alloc(CpuContext* cpu, uint32_t size, uint32_t align) {
-    const uint32_t alloc = Read(Globals() + gAlloc);
+    const uint32_t alloc = Read(NhttpGlobals() + gAlloc);
     return alloc ? GuestCall{cpu}(alloc, {size, align}) : 0;
 }
 
 // 0x80514CC4.
 void Free(CpuContext* cpu, uint32_t block) {
-    const uint32_t free = Read(Globals() + gFree);
+    const uint32_t free = Read(NhttpGlobals() + gFree);
 
     if (free)
         GuestCall{cpu}(free, {block});
@@ -1327,7 +1327,7 @@ void WorkerWake(CpuContext* cpu, uint32_t worker) {
 
 // 0x80515690: panics on the worker thread (`worker` set) or off it.
 void CheckThread(CpuContext* cpu, uint32_t worker, uint32_t onWorker) {
-    const uint32_t thread = Read(kCurrentThread);
+    const uint32_t thread = Globals::CurrentThread();
 
     if (thread && ((!onWorker && thread != worker + wThread) || (onWorker && thread == worker + wThread))) {
         Report(cpu, kMsgIllegalThread, kCheckThreadName);
@@ -2194,7 +2194,7 @@ uint32_t CurrentRequest(uint32_t globals) {
 // 0x805181BC: request text through the send buffer: 0, 1 on a send error
 // (or cancel), 2 when a send took nothing.
 uint32_t SendText(CpuContext* cpu, uint32_t state, uint32_t data, uint32_t length) {
-    const uint32_t globals = Globals();
+    const uint32_t globals = NhttpGlobals();
 
     if (!length)
         return 0;
@@ -2245,13 +2245,13 @@ uint32_t SendAuth(CpuContext* cpu, uint32_t state, uint32_t field, uint32_t fiel
 }
 
 uint32_t SendProxyAuth(CpuContext* cpu, uint32_t state) {
-    const uint32_t request = CurrentRequest(Globals());
+    const uint32_t request = CurrentRequest(NhttpGlobals());
     return SendAuth(cpu, state, kProxyAuthField, 0x1B, request + rProxyAuth, request + rProxyAuthLength);
 }
 
 // 0x80518268: the proxy's CONNECT for https.
 uint32_t ProxyConnect(CpuContext* cpu, uint32_t state) {
-    const uint32_t globals = Globals();
+    const uint32_t globals = NhttpGlobals();
     const uint32_t request = CurrentRequest(globals);
     GuestFrame frame(cpu, 0x40);
     const uint32_t port = frame[0x10];
@@ -2290,7 +2290,7 @@ uint32_t ProxyConnect(CpuContext* cpu, uint32_t state) {
 // 0x80518510: the proxy's answer to CONNECT, up to the header's end:
 // whether it was 200.
 bool ProxyAnswer(CpuContext* cpu, uint32_t state) {
-    const uint32_t globals = Globals();
+    const uint32_t globals = NhttpGlobals();
     const uint32_t request = CurrentRequest(globals);
     const uint32_t response = Read(request + rResponse);
     const uint32_t mutex = globals + gMutex, socket = Read(globals + gSocket);
@@ -2337,7 +2337,7 @@ bool ProxyAnswer(CpuContext* cpu, uint32_t state) {
 
 // 0x80518708: the header fields ("label: value"), each freed once sent.
 uint32_t SendFields(CpuContext* cpu, uint32_t state) {
-    const uint32_t request = CurrentRequest(Globals());
+    const uint32_t request = CurrentRequest(NhttpGlobals());
 
     for (uint32_t node; (node = PopHead(request + rHeaders)) != 0;) {
         const uint32_t label = Read(node + fLabel), value = Read(node + fValue);
@@ -2363,7 +2363,7 @@ uint32_t SendFields(CpuContext* cpu, uint32_t state) {
 
 // 0x80518800: raw post data (given or streamed) with its length.
 uint32_t SendRawPost(CpuContext* cpu, uint32_t state) {
-    const uint32_t globals = Globals();
+    const uint32_t globals = NhttpGlobals();
     const uint32_t mutex = globals + gMutex, request = CurrentRequest(globals);
     int32_t total = 0;
 
@@ -2404,7 +2404,7 @@ bool LastPart(uint32_t request, uint32_t node) {
 
 // 0x80518988: multipart/form-data.
 uint32_t SendMultipart(CpuContext* cpu, uint32_t state) {
-    const uint32_t globals = Globals();
+    const uint32_t globals = NhttpGlobals();
     const uint32_t mutex = globals + gMutex, request = CurrentRequest(globals);
     int32_t total = 0;
 
@@ -2502,7 +2502,7 @@ uint32_t SendEncoded(CpuContext* cpu, uint32_t state, uint32_t text, uint32_t sc
 
 // 0x80518D2C: application/x-www-form-urlencoded.
 uint32_t SendForm(CpuContext* cpu, uint32_t state) {
-    const uint32_t globals = Globals();
+    const uint32_t globals = NhttpGlobals();
     const uint32_t mutex = globals + gMutex, request = CurrentRequest(globals);
     int32_t total = 0;
 
@@ -2561,7 +2561,7 @@ uint32_t SendForm(CpuContext* cpu, uint32_t state) {
 // 0x80518FF0: the request is over: closes the socket unless kept alive,
 // records the error, frees the request and completes its connection.
 void Finish(CpuContext* cpu, uint32_t state) {
-    const uint32_t globals = Globals();
+    const uint32_t globals = NhttpGlobals();
     const uint32_t current = globals + gCurrent, mutex = globals + gMutex;
     const uint32_t request = CurrentRequest(globals);
     const uint32_t response = Read(request + rResponse);
@@ -2611,7 +2611,7 @@ void Finish(CpuContext* cpu, uint32_t state) {
 
 // 0x80519170: the next queued request; waits for one when none is.
 bool Next(CpuContext* cpu, uint32_t state) {
-    const uint32_t globals = Globals();
+    const uint32_t globals = NhttpGlobals();
     const uint32_t mutex = globals + gMutex;
     Lock(cpu, mutex);
     const uint32_t node = PopHead(globals + gQueue);
@@ -2635,7 +2635,7 @@ bool Next(CpuContext* cpu, uint32_t state) {
 // 0x80519228: the server's (or proxy's) address and port; a different one
 // ends the kept connection.
 bool Resolve(CpuContext* cpu, uint32_t state) {
-    const uint32_t request = CurrentRequest(Globals());
+    const uint32_t request = CurrentRequest(NhttpGlobals());
     const bool proxy = Read(request + rProxy) != 0;
     const uint32_t host = proxy ? request + rProxyAddress : Read(request + rHost);
     const uint32_t length = StrLen(host);
@@ -2671,7 +2671,7 @@ bool Resolve(CpuContext* cpu, uint32_t state) {
 // 0x8051937C: the socket: the kept one while it lives, else a new one,
 // connected.
 bool Open(CpuContext* cpu, uint32_t state) {
-    const uint32_t globals = Globals();
+    const uint32_t globals = NhttpGlobals();
     const uint32_t mutex = globals + gMutex, request = CurrentRequest(globals);
     bool dead = false;
 
@@ -2723,7 +2723,7 @@ bool Open(CpuContext* cpu, uint32_t state) {
 // 0x80519538: https through a proxy: CONNECT, its answer, then SSL. 0 to
 // go on, 1 on an error, 2 to retry.
 int32_t Tunnel(CpuContext* cpu, uint32_t state) {
-    const uint32_t globals = Globals();
+    const uint32_t globals = NhttpGlobals();
     const uint32_t mutex = globals + gMutex, request = CurrentRequest(globals);
     Write(state + sError, 10);
     Write(state + sFill, 0);
@@ -2752,7 +2752,7 @@ int32_t Tunnel(CpuContext* cpu, uint32_t state) {
 // fields and the post data. 0, 1 on an error, 2 to retry, 3 on a post data
 // callback error.
 uint32_t SendRequest(CpuContext* cpu, uint32_t state) {
-    const uint32_t globals = Globals();
+    const uint32_t globals = NhttpGlobals();
     const uint32_t mutex = globals + gMutex, request = CurrentRequest(globals);
     const uint32_t connection = Connections(cpu, mutex, request, kByRequest);
     const uint32_t url = Read(request + rUrl);
@@ -2803,7 +2803,7 @@ uint32_t SendRequest(CpuContext* cpu, uint32_t state) {
     if (answer)
         return answer;
 
-    const uint32_t current = CurrentRequest(Globals());
+    const uint32_t current = CurrentRequest(NhttpGlobals());
     answer = SendAuth(cpu, state, kAuthField, 0x15, current + rAuth, current + rAuthLength);
 
     if (!answer)
@@ -2851,7 +2851,7 @@ uint32_t SendRequest(CpuContext* cpu, uint32_t state) {
 // 0x80519B28: the header, a byte at a time up to an empty line, into the
 // response (0x400 bytes, then 0x200-byte chunks).
 bool ReceiveHeader(CpuContext* cpu, uint32_t state) {
-    const uint32_t globals = Globals();
+    const uint32_t globals = NhttpGlobals();
     const uint32_t mutex = globals + gMutex, request = CurrentRequest(globals);
     const uint32_t response = Read(request + rResponse);
     const uint32_t connection = Connections(cpu, mutex, request, kByRequest);
@@ -2918,7 +2918,7 @@ bool ReceiveHeader(CpuContext* cpu, uint32_t state) {
 // 0x80519D14: the status line and the fields the body depends on:
 // Content-Length, Connection (keep-alive) and Transfer-Encoding (chunked).
 bool ParseHeader(CpuContext* cpu, uint32_t state) {
-    const uint32_t globals = Globals();
+    const uint32_t globals = NhttpGlobals();
     const uint32_t request = CurrentRequest(globals);
     const uint32_t response = Read(request + rResponse);
     const uint32_t scratch = globals + gWorker + wSendBuffer;
@@ -3047,7 +3047,7 @@ void Discard(CpuContext* cpu, uint32_t mutex, uint32_t state, uint32_t response,
 // 0x8051A044: the body: chunked, by Content-Length or up to the close;
 // none for HEAD, 1xx, 204 and 304.
 bool ReceiveBody(CpuContext* cpu, uint32_t state) {
-    const uint32_t globals = Globals();
+    const uint32_t globals = NhttpGlobals();
     const uint32_t mutex = globals + gMutex, request = CurrentRequest(globals);
     const uint32_t response = Read(request + rResponse);
     const uint32_t connection = Connections(cpu, mutex, request, kByRequest);
@@ -3194,7 +3194,7 @@ bool ReceiveBody(CpuContext* cpu, uint32_t state) {
 // 0x8051A634: the worker: takes requests off the queue and works each to
 // its end; a send that took nothing retries the request.
 void Worker(CpuContext* cpu) {
-    const uint32_t globals = Globals();
+    const uint32_t globals = NhttpGlobals();
     GuestFrame frame(cpu, kStateSize + 0x20);
     const uint32_t state = frame[0x10];
     Write(state + sId, 0xFFFFFFFF);
@@ -3259,7 +3259,7 @@ void Worker(CpuContext* cpu) {
 
 // 0x8051A838: a connection with a request for `url`; listed.
 uint32_t CreateConnection(CpuContext* cpu, uint32_t url, int32_t method, uint32_t buffer, uint32_t size, uint32_t callback, uint32_t param) {
-    const uint32_t globals = Globals();
+    const uint32_t globals = NhttpGlobals();
     const uint32_t mutex = globals + gMutex;
     const uint32_t connection = Alloc(cpu, 0x8060, 0x20);
 
@@ -3297,7 +3297,7 @@ uint32_t CreateConnection(CpuContext* cpu, uint32_t url, int32_t method, uint32_
 
 // 0x8051A980: queues the connection's request.
 int32_t StartConnection(CpuContext* cpu, uint32_t connection) {
-    const uint32_t globals = Globals();
+    const uint32_t globals = NhttpGlobals();
     const uint32_t found = Connections(cpu, globals + gMutex, connection, kByConnection);
 
     if (!found || !Read(found + cRequest))
@@ -3314,7 +3314,7 @@ int32_t StartConnection(CpuContext* cpu, uint32_t connection) {
 
 // 0x8051AA0C: the body's buffer and size; answers the received length.
 int32_t Body(CpuContext* cpu, uint32_t connection, uint32_t buffer, uint32_t size) {
-    const uint32_t mutex = Globals() + gMutex;
+    const uint32_t mutex = NhttpGlobals() + gMutex;
     const uint32_t found = Connections(cpu, mutex, connection, kByConnection);
     const uint32_t response = found ? ResponseOf(cpu, mutex, found) : 0;
 
@@ -3328,7 +3328,7 @@ int32_t Body(CpuContext* cpu, uint32_t connection, uint32_t buffer, uint32_t siz
 
 // 0x8051AAA8: the caller's parameter.
 uint32_t UserParam(CpuContext* cpu, uint32_t connection) {
-    const uint32_t mutex = Globals() + gMutex;
+    const uint32_t mutex = NhttpGlobals() + gMutex;
     const uint32_t found = Connections(cpu, mutex, connection, kByConnection);
     const uint32_t response = found ? ResponseOf(cpu, mutex, found) : 0;
     return response ? Read(response + pParam) : 0;
@@ -3336,7 +3336,7 @@ uint32_t UserParam(CpuContext* cpu, uint32_t connection) {
 
 // 0x8051AB1C.
 int32_t ErrorOf(CpuContext* cpu, uint32_t connection) {
-    const uint32_t found = Connections(cpu, Globals() + gMutex, connection, kByConnection);
+    const uint32_t found = Connections(cpu, NhttpGlobals() + gMutex, connection, kByConnection);
     return found ? ReadInt(found + cError) : -1;
 }
 
@@ -3344,7 +3344,7 @@ int32_t ErrorOf(CpuContext* cpu, uint32_t connection) {
 // request's callback, the body buffer (2) from the response's grow
 // callback, the end (4) to the caller's callback.
 int32_t Dispatch(CpuContext* cpu, uint32_t connection, int32_t kind, uint32_t args) {
-    const uint32_t mutex = Globals() + gMutex;
+    const uint32_t mutex = NhttpGlobals() + gMutex;
     const uint32_t found = Connections(cpu, mutex, connection, kByConnection);
     GuestCall call{cpu};
 
@@ -3399,7 +3399,7 @@ uint32_t CreateRequestEx(CpuContext* cpu, uint32_t url, int32_t method, uint32_t
     if (!connection)
         return 0;
 
-    const uint32_t globals = Globals();
+    const uint32_t globals = NhttpGlobals();
     const uint32_t mutex = globals + gMutex;
     const uint32_t found = Connections(cpu, mutex, connection, kByConnection);
     const uint32_t request = RequestOf(cpu, mutex, found);
@@ -3430,7 +3430,7 @@ void RegisterVersion(CpuContext* cpu, uint32_t done, uint32_t version) {
 
 // 0x8051AFA8 / 0x8051B06C: a header field or post part, before sending.
 int32_t AddBeforeStart(CpuContext* cpu, uint32_t handle, uint32_t label, uint32_t value, bool post) {
-    const uint32_t globals = Globals();
+    const uint32_t globals = NhttpGlobals();
     const uint32_t request = RequestOrSelf(cpu, globals + gMutex, handle);
 
     if (!request)
@@ -3448,7 +3448,7 @@ int32_t AddBeforeStart(CpuContext* cpu, uint32_t handle, uint32_t label, uint32_
 // 0x8051B374: the proxy (at most 256 characters) with optional basic
 // authentication (user and password at most 32 each).
 int32_t SetProxy(CpuContext* cpu, uint32_t handle, uint32_t address, uint32_t port, uint32_t user, uint32_t password) {
-    const uint32_t request = RequestOrSelf(cpu, Globals() + gMutex, handle);
+    const uint32_t request = RequestOrSelf(cpu, NhttpGlobals() + gMutex, handle);
 
     if (!request || !address)
         return -1;
@@ -3491,7 +3491,7 @@ int32_t SetProxy(CpuContext* cpu, uint32_t handle, uint32_t address, uint32_t po
 
 // 0x8051B4E4: the interface's proxy (its https one for https).
 int32_t SetProxyDefault(CpuContext* cpu, uint32_t handle) {
-    const uint32_t globals = Globals();
+    const uint32_t globals = NhttpGlobals();
     const uint32_t request = RequestOrSelf(cpu, globals + gMutex, handle);
     const uint32_t proxy = globals + (Read(request + rHttps) ? gHttpsProxy : gHttpProxy);
 
@@ -4069,24 +4069,24 @@ REGISTER_NATIVE_FUNCTION_AS(0x8051AB1C, MH3_NHTTPConnectionError, "NHTTPi_GetCon
 
 extern "C" void MH3_NHTTPStartup(CpuContext* cpu) {
     const uint32_t alloc = Arg(cpu, 3), free = Arg(cpu, 4), priority = Arg(cpu, 5);
-    const uint32_t globals = Globals();
+    const uint32_t globals = NhttpGlobals();
     RegisterVersion(cpu, kStartupVersionDone, kStartupVersion);
     cpu->gpr[3] = Startup(cpu, globals, alloc, free, priority) ? 0 : 0xFFFFFFFF;
 }
 REGISTER_NATIVE_FUNCTION_AS(0x8051AB68, MH3_NHTTPStartup, "NHTTPStartup");
 
 extern "C" void MH3_NHTTPCleanupAsync(CpuContext* cpu) {
-    Cleanup(cpu, Globals(), Arg(cpu, 3));
+    Cleanup(cpu, NhttpGlobals(), Arg(cpu, 3));
 }
 REGISTER_NATIVE_FUNCTION_AS(0x8051ABF4, MH3_NHTTPCleanupAsync, "NHTTPCleanupAsync");
 
 extern "C" void MH3_NHTTPGetError(CpuContext* cpu) {
-    cpu->gpr[3] = Read(Globals() + gError);
+    cpu->gpr[3] = Read(NhttpGlobals() + gError);
 }
 REGISTER_NATIVE_FUNCTION_AS(0x8051AC28, MH3_NHTTPGetError, "NHTTPGetError");
 
 extern "C" void MH3_NHTTPGetSSLError(CpuContext* cpu) {
-    cpu->gpr[3] = Read(Globals() + gSslError);
+    cpu->gpr[3] = Read(NhttpGlobals() + gSslError);
 }
 REGISTER_NATIVE_FUNCTION_AS(0x8051AC4C, MH3_NHTTPGetSSLError, "NHTTPGetSSLError");
 
@@ -4119,18 +4119,18 @@ extern "C" void MH3_NHTTPAddPostDataAscii(CpuContext* cpu) {
 REGISTER_NATIVE_FUNCTION_AS(0x8051B06C, MH3_NHTTPAddPostDataAscii, "NHTTPAddPostDataAscii");
 
 extern "C" void MH3_NHTTPSendRequestAsync(CpuContext* cpu) {
-    const uint32_t connection = Connections(cpu, Globals() + gMutex, Arg(cpu, 3), kByRequest);
+    const uint32_t connection = Connections(cpu, NhttpGlobals() + gMutex, Arg(cpu, 3), kByRequest);
     cpu->gpr[3] = !connection || StartConnection(cpu, connection) != 0 ? 0xFFFFFFFF : Read(connection + cId);
 }
 REGISTER_NATIVE_FUNCTION_AS(0x8051B130, MH3_NHTTPSendRequestAsync, "NHTTPSendRequestAsync");
 
 extern "C" void MH3_NHTTPCancelRequestAsync(CpuContext* cpu) {
-    cpu->gpr[3] = Cancel(cpu, Globals(), IntArg(cpu, 3)) ? 0 : 0xFFFFFFFF;
+    cpu->gpr[3] = Cancel(cpu, NhttpGlobals(), IntArg(cpu, 3)) ? 0 : 0xFFFFFFFF;
 }
 REGISTER_NATIVE_FUNCTION_AS(0x8051B18C, MH3_NHTTPCancelRequestAsync, "NHTTPCancelRequestAsync");
 
 extern "C" void MH3_NHTTPDestroyResponse(CpuContext* cpu) {
-    const uint32_t mutex = Globals() + gMutex;
+    const uint32_t mutex = NhttpGlobals() + gMutex;
     const uint32_t connection = Connections(cpu, mutex, Arg(cpu, 3), kByResponse);
 
     if (connection) {
@@ -4145,7 +4145,7 @@ REGISTER_NATIVE_FUNCTION_AS(0x8051B1CC, MH3_NHTTPDestroyResponse, "NHTTPDestroyR
 
 extern "C" void MH3_NHTTPGetBodyAll(CpuContext* cpu) {
     const uint32_t bufferOut = Arg(cpu, 4);
-    const uint32_t connection = Connections(cpu, Globals() + gMutex, Arg(cpu, 3), kByResponse);
+    const uint32_t connection = Connections(cpu, NhttpGlobals() + gMutex, Arg(cpu, 3), kByResponse);
     int32_t answer = -1;
 
     if (connection) {
@@ -4159,14 +4159,14 @@ extern "C" void MH3_NHTTPGetBodyAll(CpuContext* cpu) {
 REGISTER_NATIVE_FUNCTION_AS(0x8051B250, MH3_NHTTPGetBodyAll, "NHTTPGetBodyAll");
 
 extern "C" void MH3_NHTTPGetResultCode(CpuContext* cpu) {
-    const uint32_t response = ResponseOrSelf(cpu, Globals() + gMutex, Arg(cpu, 3));
+    const uint32_t response = ResponseOrSelf(cpu, NhttpGlobals() + gMutex, Arg(cpu, 3));
     cpu->gpr[3] = response && Read(response + pHeaderDone) ? Read(response + pStatus) : 0xFFFFFFFF;
 }
 REGISTER_NATIVE_FUNCTION_AS(0x8051B2B8, MH3_NHTTPGetResultCode, "NHTTPGetResultCode");
 
 extern "C" void MH3_NHTTPSetVerifyOption(CpuContext* cpu) {
     const uint32_t option = Arg(cpu, 4);
-    const uint32_t request = RequestOrSelf(cpu, Globals() + gMutex, Arg(cpu, 3));
+    const uint32_t request = RequestOrSelf(cpu, NhttpGlobals() + gMutex, Arg(cpu, 3));
 
     if (request)
         Write(request + rVerify, option);
@@ -4186,7 +4186,7 @@ extern "C" void MH3_NHTTPSetProxyDefault(CpuContext* cpu) {
 REGISTER_NATIVE_FUNCTION_AS(0x8051B4E4, MH3_NHTTPSetProxyDefault, "NHTTPSetProxyDefault");
 
 extern "C" void MH3_NHTTPSetRootCADefault(CpuContext* cpu) {
-    const uint32_t request = RequestOrSelf(cpu, Globals() + gMutex, Arg(cpu, 3));
+    const uint32_t request = RequestOrSelf(cpu, NhttpGlobals() + gMutex, Arg(cpu, 3));
 
     if (request) {
         Write(request + rRootCaId, 0);
@@ -4199,7 +4199,7 @@ extern "C" void MH3_NHTTPSetRootCADefault(CpuContext* cpu) {
 REGISTER_NATIVE_FUNCTION_AS(0x8051B60C, MH3_NHTTPSetRootCADefault, "NHTTPSetRootCADefault");
 
 extern "C" void MH3_NHTTPSetClientCertDefault(CpuContext* cpu) {
-    const uint32_t request = RequestOrSelf(cpu, Globals() + gMutex, Arg(cpu, 3));
+    const uint32_t request = RequestOrSelf(cpu, NhttpGlobals() + gMutex, Arg(cpu, 3));
 
     if (request) {
         Write(request + rClientCertId, 0);
@@ -4295,7 +4295,7 @@ extern "C" void MH3_NHTTPComplete(CpuContext* cpu) {
 REGISTER_NATIVE_FUNCTION_AS(0x8051BD10, MH3_NHTTPComplete, "NHTTPi_CompleteCallback");
 
 extern "C" void MH3_NHTTPGlobals(CpuContext* cpu) {
-    cpu->gpr[3] = Globals();
+    cpu->gpr[3] = NhttpGlobals();
 }
 REGISTER_NATIVE_FUNCTION_AS(0x8051BD68, MH3_NHTTPGlobals, "NHTTPi_GetSystemInfoP");
 

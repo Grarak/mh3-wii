@@ -11,6 +11,7 @@
 // 13, 14 0x800D8794, 9/11 and 10/12 0x800D8614 with 0 or 1. The guest calls
 // stay guest calls; the port is the loop and the listener copies.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "memory.h"
 #include "port_check.h"
@@ -28,28 +29,24 @@ void Copy12(uint32_t dst, uint32_t src) {
         MemoryInline::FlatWrite32(dst + k, Read32(src + k));
 }
 
-constexpr uint32_t kManager = 0x80796E38u;   // r13 - 17576
-constexpr uint32_t kOnlineMode = 0x8065AA84u; // u8, GetOnlineMode (0x800CF26C)
-constexpr uint32_t kMyPlayer = 0x8065AA87u;   // u8, MyPlayerIndex (0x800CF3E8)
-
 // The sources' position hooks' memo (GuestCall::CallAt).
 const RawDispatchRecord* hookMemo = nullptr;
 
 void Update(CpuContext* ctx) {
     GuestFrame frame(ctx, 0xF0);
     GuestCall game{ctx};
-    const uint32_t manager = Read32(kManager);
+    const uint32_t manager = Globals::SeWork();
 
-    if (MemoryInline::FlatRead8(kOnlineMode) == 2)
+    if (Globals::System().gameMode == 2)
         game(Read32(0x806ACB94u), {0x806ACB90u}); // the online session's hook (+4) on it
 
     MemoryInline::FlatWrite8(manager + 0x2927D, 0);
     uint32_t player = game.Call<0x800CFAF4>({2}); // get_move_work_adrs(2)
 
     if (player) {
-        player += 0xB20 * uint32_t(int32_t(int8_t(MemoryInline::FlatRead8(kMyPlayer))));
+        player += 0xB20 * uint32_t(int32_t(int8_t(Globals::System().myPlayer)));
 
-        if (MemoryInline::FlatRead8(kOnlineMode) == 1)
+        if (Globals::System().gameMode == 1)
             MemoryInline::FlatWrite8(manager + 0x2927D, uint8_t(game.Call<0x802EED70>({player})));
     }
 
@@ -67,7 +64,7 @@ void Update(CpuContext* ctx) {
     };
 
     if ((game.Call<0x800CF27C>() & 0xFF) == 2) { // PlayMode_ck: split screen
-        const uint32_t me = MemoryInline::FlatRead8(kMyPlayer);
+        const uint32_t me = Globals::System().myPlayer;
         game.Call<0x800CF3F8>({0}); // SetMyPlayerIndex
         listener(manager + 4, manager + 0x10, manager + 0x29280, 0);
         game.Call<0x800CF3F8>({1});

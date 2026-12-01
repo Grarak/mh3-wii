@@ -21,6 +21,7 @@
 // such characters ran past the window's edge. A character the European font
 // lacks counts as two.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "memory.h"
 
@@ -34,7 +35,7 @@ namespace {
 constexpr uint32_t kBytes = 60, kCharacters = 30, kColumns = 38, kFrame = 0x60, kText = 0x10;
 
 // The European font's {u16 code, u16 narrow} pairs.
-constexpr uint32_t kGlyphTable = 0x80580818, kGlyphs = 228;
+constexpr uint32_t kGlyphs = 228;
 
 bool Continues(uint32_t at) {
     return (MemoryInline::FlatRead8(at) & 0xC0) == 0x80;
@@ -65,8 +66,8 @@ uint32_t Columns(uint32_t text, uint32_t size) {
     const uint32_t code = size == 2 ? (lead & 0x1F) << 6 | second : (lead & 0x0F) << 12 | second << 6 | (MemoryInline::FlatRead8(text + 2) & 0x3F);
 
     for (uint32_t i = 0; i < kGlyphs; ++i)
-        if (MemoryInline::FlatRead16(kGlyphTable + i * 4) == code)
-            return MemoryInline::FlatRead16(kGlyphTable + i * 4 + 2) == 1 ? 1 : 2;
+        if (MemoryInline::FlatRead16(Globals::kGlyphTable + i * 4) == code)
+            return MemoryInline::FlatRead16(Globals::kGlyphTable + i * 4 + 2) == 1 ? 1 : 2;
 
     return 2;
 }

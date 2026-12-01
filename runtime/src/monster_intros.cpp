@@ -39,6 +39,7 @@
 // function; the descriptions of what a monster does
 // were written under earlier labels, wrong for kinds 1-12.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "enemy_work.h"
 #include "game_step.h"
 #include "guest_call.h"
@@ -81,7 +82,6 @@ enum : uint32_t {
     Em008Signal = 0x8015D8C4,   // (work): kind 8's intro, demo step 0x280 / 2
 };
 
-constexpr uint32_t kShellTable = 0x80797020; // shell_set_func_ptr: the shell functions' table
 constexpr uint32_t kShellThrow = 0x3C;       // (work, params*, 4)
 
 // What every intro does, over its work and the original's local VEC3 at sp+8.
@@ -831,7 +831,7 @@ void Em008IntroPort(CpuContext* ctx) {
             in.Offset(0.0f, 0.0f, 0.0f);
 
         in.game.Call<ShellAim>({params, direction, 4, in.at, 0, angle});
-        const uint32_t fn = Memory::Read32(Memory::Read32(kShellTable) + kShellThrow);
+        const uint32_t fn = Memory::Read32(Globals::ShellTable() + kShellThrow);
         in.game(fn, {work, params, 4});
     };
 

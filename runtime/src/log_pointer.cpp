@@ -27,6 +27,7 @@
 // GameStep::Share of its speed. At the stock 1/30 s step this is the
 // original.
 #include "game_step.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "port_check.h"
 
@@ -64,10 +65,7 @@ enum : uint32_t {
     kTargetRecord = 0x3C,
 };
 
-constexpr uint32_t kOptions = 0x8065B510;         // u8[]: get_option_cfg, inlined
-constexpr uint32_t kPointerX = 0x8066B938;        // f32 screen pixels (PadPointerSmooth)
 constexpr uint32_t kPointerY = 0x8066B93C;
-constexpr uint32_t kPointerValid = 0x80796CD4;    // s32: 1 on screen, 2 appeared this step
 constexpr uint32_t kRemoteSet = 0x8065B89A;       // Psw+0xCA: the Wii Remote's buttons, pressed at +4
 constexpr uint32_t kNunchukSet = 0x8065B8CC;      // Psw+0xFC
 constexpr uint32_t kLayoutTables = 0x806AF3A8;    // get_menu_lsp_tbl, inlined
@@ -117,7 +115,7 @@ void W8(uint32_t offset, uint32_t value) {
 }
 
 uint8_t Option(uint32_t n) {
-    const uint8_t value = Memory::Read8(kOptions + n);
+    const uint8_t value = Memory::Read8(Globals::kOptions + n);
     return n == 20 ? value ^ 1 : value;
 }
 
@@ -228,8 +226,8 @@ static void PointerLogCursorPort(CpuContext* ctx) {
     GuestCall game{ctx};
     const uint32_t work = frame.Arg(3);
     game.Call<PadPointerStart>();
-    const uint16_t x = uint16_t(int32_t(Memory::ReadFloat32(kPointerX))), y = uint16_t(int32_t(Memory::ReadFloat32(kPointerY)));
-    const uint32_t valid = Memory::Read32(kPointerValid);
+    const uint16_t x = uint16_t(int32_t(Memory::ReadFloat32(Globals::kPointerCursor))), y = uint16_t(int32_t(Memory::ReadFloat32(kPointerY)));
+    const uint32_t valid = Globals::Pointer().valid;
     Memory::Write8(work + kCursorValid, valid != 0);
 
     if (Memory::Read8(work + kState) == 0) {

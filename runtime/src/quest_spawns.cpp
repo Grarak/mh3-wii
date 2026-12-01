@@ -54,6 +54,7 @@
 //              `area` or its route table (0x801269D8 / 0x80126A4C) leads there
 //   0x8012E76C (work): 0x8012E704(work +0xC, u16 work +0x1A)
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "port_check.h"
 #include "quest_work.h"
@@ -68,11 +69,9 @@ using MemoryInline::FlatWrite16;
 using MemoryInline::FlatWrite32;
 using MemoryInline::FlatWrite8;
 
-constexpr uint32_t kSummons = 0x806A7960, kSummonBytes = 0x44, kSummonCount = 128;
+constexpr uint32_t kSummonBytes = 0x44, kSummonCount = 128;
 constexpr uint32_t kRequests = 0x806A6C08, kRequestBytes = 0x24, kRequestCount = 10;
 constexpr uint32_t kEnemyBytes = 0xB18;
-constexpr uint32_t kMyPlayer = 0x8065AA87; // system_w +0x27
-constexpr uint32_t kNowMap = 0x806BB805;   // get_now_mapno, inlined
 constexpr uint32_t kOne = 0x80799298;      // f32 1.0 (r2 - 0x6CC8)
 
 enum : uint32_t {
@@ -198,12 +197,12 @@ void SpawnLive(GuestCall& game, uint32_t kind, uint32_t record, uint32_t id) {
     const uint32_t area = SpawnArea(game, id & 0xFFFF, choice & 0xFFFF);
     choice = game.Call<Rand>({1});
     const double angle = SpawnAngle(game, id & 0xFFFF, choice & 0xFFFF);
-    game.Call<SpawnRemote>({FlatRead8(kMyPlayer), kind & 0xFF, record, id & 0xFFFF, area & 0xFF}, {angle});
+    game.Call<SpawnRemote>({Globals::System().myPlayer, kind & 0xFF, record, id & 0xFFFF, area & 0xFF}, {angle});
 }
 
 // The free entry and the r4 the original leaves (7 per group of 8 passed).
 uint32_t TakeSummonEntry(uint32_t& r4) {
-    uint32_t entry = kSummons;
+    uint32_t entry = Globals::kSummons;
     r4 = 0;
 
     for (uint32_t group = 0; group < kSummonCount / 8; ++group, r4 += 7)
@@ -354,7 +353,7 @@ uint32_t SummonedCount(GuestCall& game, uint32_t id, uint32_t area, uint32_t fla
             ++found;
     }
 
-    uint32_t entry = kSummons;
+    uint32_t entry = Globals::kSummons;
 
     for (uint32_t i = 0; i < kSummonCount; ++i, entry += kSummonBytes) {
         if (FlatRead8(entry + kUsed) == 0 || FlatRead8(entry + kState) == 1 || ((flags & 1) && area != FlatRead8(entry + kArea)))
@@ -390,7 +389,7 @@ uint32_t SummonRelease(GuestCall& game, const uint32_t (&a)[11]) {
     if (wanted > int32_t(max & 0xFF))
         wanted = int32_t(max & 0xFF);
 
-    uint32_t entry = kSummons, scanned = 0, request = kRequests;
+    uint32_t entry = Globals::kSummons, scanned = 0, request = kRequests;
 
     for (uint32_t slot = 0; slot < kRequestCount; ++slot, request += kRequestBytes) {
         if (wanted == 0)
@@ -427,7 +426,7 @@ uint32_t SummonRelease(GuestCall& game, const uint32_t (&a)[11]) {
             if (want & 1) {
                 if (FlatRead8(request + 7) != FlatRead8(entry + kArea))
                     continue;
-            } else if (const uint32_t to = FlatRead8(request + 7); to != 0xFF && SummonReaches(game, entry, FlatRead8(kNowMap), to) == 0) {
+            } else if (const uint32_t to = FlatRead8(request + 7); to != 0xFF && SummonReaches(game, entry, Globals::MapNo(), to) == 0) {
                 continue;
             }
 

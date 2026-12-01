@@ -7,6 +7,7 @@
 // SC, OS and the guest's libc (sprintf, strtok, sscanf, strtol, string and
 // wide-string calls, memset) stay guest calls.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "memory.h"
 
@@ -148,7 +149,6 @@ enum : uint32_t {
     kWorkBytes = 0x5B30,
 };
 
-constexpr uint32_t kBusClock = 0x800000F8;
 constexpr uint32_t kCrFloatArgs = 1u << (31 - 6);
 constexpr uint32_t kMagic = 0x4457434D; // "DWCM"
 constexpr uint32_t kHeader = 0x20;
@@ -516,7 +516,7 @@ int64_t SinceRequest(CpuContext* cpu) {
     const uint64_t now = (uint64_t(high) << 32) | cpu->gpr[4];
     const uint32_t work = Work();
     const uint64_t start = (uint64_t(Read(work + kWorkStartTime)) << 32) | Read(work + kWorkStartTime + 4);
-    return int64_t(now - start) / int64_t(Read(kBusClock) / 4000);
+    return int64_t(now - start) / int64_t(Globals::BusClock() / 4000);
 }
 
 void StampRequest(CpuContext* cpu) {

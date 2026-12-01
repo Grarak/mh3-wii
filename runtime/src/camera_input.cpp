@@ -24,6 +24,7 @@
 // an ease closes 1 - (1 - 2^-shift)^s of the gap, dithered over steps as
 // Share() is. At the stock 1/30 s step all of this is the original.
 #include "camera_mouse.h"
+#include "guest_globals.h"
 #include "controller_host.h"
 #include "game_step.h"
 #include "guest_call.h"
@@ -36,8 +37,6 @@
 namespace {
 
 enum : uint32_t {
-    kSystem = 0x8065AA60,  // system_w
-    kCameraFrozen = 0x2A,  // u8 system_w: no camera input (event)
     kFlags = 0x49C,        // u8 camera: bit 0 inverts yaw, bit 1 pitch
     kPitchTarget = 0x64,   // s32 (s16 angle)
     kYawTarget = 0x68,
@@ -81,7 +80,6 @@ enum : uint32_t {
 };
 
 constexpr uint32_t kSwingLo = 0x8079C9F0, kSwingHi = 0x8079C9F4, kSwingGain = 0x8079C9F8; // f32
-constexpr uint32_t kFloatZero = 0x8079C998;                                                // f32 0.0
 constexpr uint32_t kPitchRampSteps = 0x8079CA10;                                           // f32 20.0
 
 bool Command(uint32_t plw, uint32_t bit) {
@@ -176,7 +174,7 @@ static void CameraYawInputPort(CpuContext* ctx) {
     GuestCall game{ctx};
     const uint32_t camera = frame.Arg(3), work = frame.Arg(4), plw = frame.Arg(5);
 
-    if (Memory::Read8(kSystem + kCameraFrozen) != 0)
+    if (Globals::System().cameraFrozen != 0)
         return;
 
     uint32_t speed = 1035;
@@ -265,13 +263,13 @@ static void CameraYawInputPort(CpuContext* ctx) {
             if (follow != 0)
                 following = 0;
         } else if (follow == 1) {
-            swingBack(kFloatZero);
+            swingBack(Globals::kFloatZero);
         }
     } else if (game.Call<TargetHeld>({plw, 0}) == 1) {
         if (Memory::Read8(work + kSnapped) == 0)
             SnapBehind(work, plw);
 
-        swingBack(kFloatZero);
+        swingBack(Globals::kFloatZero);
     } else if (Command(plw, 0) && game.Call<CameraUsable>({plw}) == 1) {
         SnapBehind(work, plw);
         snapped = 1;
@@ -286,7 +284,7 @@ static void CameraPitchInputPort(CpuContext* ctx) {
     GuestCall game{ctx};
     const uint32_t camera = frame.Arg(3), work = frame.Arg(4), plw = frame.Arg(5);
 
-    if (Memory::Read8(kSystem + kCameraFrozen) != 0 || !Command(plw, 9) || game.Call<CameraUsable>({plw}) == 0)
+    if (Globals::System().cameraFrozen != 0 || !Command(plw, 9) || game.Call<CameraUsable>({plw}) == 0)
         return;
 
     const bool swapped = Memory::Read8(camera + kFlags) & 2;

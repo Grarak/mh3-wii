@@ -16,6 +16,7 @@
 // is identical at the stock 1/30 s step (base rate 1.0) and makes movement
 // follow game time at any step length.
 #include "anm_obj_chr_res.h"
+#include "guest_globals.h"
 #include "game_step.h"
 #include "port_check.h"
 #include "guest_call.h"
@@ -33,8 +34,6 @@
 #endif
 
 namespace {
-
-constexpr uint32_t kAnimationBaseRate = 0x80793628; // f32 nw4r::g3d::FrameCtrl::smBaseUpdateRate
 
 // MHchar fields (this = the MHchar).
 enum : uint32_t {
@@ -379,10 +378,10 @@ static void MHcharRootMotionPort(CpuContext* ctx) {
 
     // The part of the step after a pause: the animation's base rate is the
     // step's length, so it advances by that part here.
-    const float stepRate = F32(kAnimationBaseRate);
+    const float stepRate = Globals::AnimationBaseRate();
 
     if (animated != step)
-        Memory::WriteFloat32(kAnimationBaseRate, float(stepRate * (animated / step)));
+        Globals::AnimationBaseRate() = float(stepRate * (animated / step));
 
     game.Call<InitAnmResult>({result});
 
@@ -403,7 +402,7 @@ static void MHcharRootMotionPort(CpuContext* ctx) {
     for (uint32_t k = 0; k < 3; ++k)
         Memory::WriteFloat32(sum + k * 4, zero);
 
-    const float baseRate = F32(kAnimationBaseRate);
+    const float baseRate = Globals::AnimationBaseRate();
 
     for (uint32_t i = 0; i < 6; ++i) {
         const uint32_t anim = game.Call<ChannelAnim>({self, i});
@@ -461,7 +460,7 @@ static void MHcharRootMotionPort(CpuContext* ctx) {
         game.Call<VecAdd>({sum, scaled});
     }
 
-    Memory::WriteFloat32(kAnimationBaseRate, stepRate);
+    Globals::AnimationBaseRate() = stepRate;
     const bool holding = Memory::Read8(self + kHoldSteps) != 0;
     const double moved = holding ? Spend(self + kHoldSteps, state.hold, animated) : animated;
 

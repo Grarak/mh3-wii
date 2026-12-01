@@ -21,6 +21,7 @@
 // MH3 layer split line shows the time of each entry function and of the
 // font flush (0x8005CA08).
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "fatal.h"
 #include "frame_split.h"
 #include "game_step.h"
@@ -40,14 +41,6 @@
 #endif
 
 namespace {
-
-constexpr uint32_t kSystem = 0x8065AA60; // game system flags
-enum : uint32_t {
-    kRunning = 0x21,      // u8
-    kOnlineOnly = 0x86F,  // u8: draw only in online mode 1
-    kGrabbed = 0x869,     // u8 1: draw the grabbed screen as the background
-    kBackground = 0x866,  // u8: run the background texture callback
-};
 
 enum : int32_t {
     kRoot = -0x44AC,               // r13: the scene root (_pRoot)
@@ -172,9 +165,6 @@ void Layers(GuestCall& call, uint32_t first, uint32_t end) {
 // player's set draws the hunter into the preview window and is put back to
 // the full view after it. Only the camera records change; the scene's
 // ScnRoot::SetGlbSettings applies them.
-constexpr uint32_t kSplitCameras = 0x8065B4D6; // u8: the two players' camera sets
-constexpr uint32_t kPlayerIndex = 0x8065AA87;  // s8: MyPlayerIndex
-constexpr uint32_t kViewAspect = 0x8065B4C8;   // f32; per player from 0x8065B504 with split cameras
 constexpr uint32_t kCameraRecords = 0xF8, kCameraRecordBytes = 268; // ScnRoot's CameraData
 enum : uint32_t {
     kCameraFlags = 0x70,       // u32: 0x80 projection valid, 0x20 perspective, 0xF0 the type bits
@@ -190,13 +180,13 @@ enum : uint32_t {
 };
 
 constexpr uint32_t kHeightScale = 0x8079CAA0; // f32 448/480
-constexpr uint32_t kOne = 0x8079C9AC, kPreviewFovy = 0x8079CA64, kNear = 0x8079C9DC, kFar = 0x8079CAA4;
+constexpr uint32_t kPreviewFovy = 0x8079CA64, kFar = 0x8079CAA4;
 
 // 0x8004737C: the local player's camera `index` (8 + index for player 0 and
 // 16 + index for player 1 with split cameras), ScnRoot::GetCamera.
 uint32_t PlayerCamera(uint32_t r13, uint32_t index) {
-    if (Memory::Read8(kSplitCameras))
-        index += int8_t(Memory::Read8(kPlayerIndex)) == 0 ? 8 : 16;
+    if (Globals::System().splitCameras)
+        index += int8_t(Globals::System().myPlayer) == 0 ? 8 : 16;
 
     const uint32_t root = Memory::Read32(r13 + kRoot);
 
@@ -220,7 +210,7 @@ void SetCameraPerspective(uint32_t camera, float fovy, float aspect) {
     Memory::Write32(camera + kCameraProjection, 0);
     Memory::WriteFloat32(camera + kCameraProjection + 4, fovy);
     Memory::WriteFloat32(camera + kCameraProjection + 8, aspect);
-    Memory::WriteFloat32(camera + kCameraProjection + 12, Memory::ReadFloat32(kNear));
+    Memory::WriteFloat32(camera + kCameraProjection + 12, Globals::FloatFive());
     Memory::WriteFloat32(camera + kCameraProjection + 16, Memory::ReadFloat32(kFar));
     Memory::Write32(camera + kCameraFlags, (Memory::Read32(camera + kCameraFlags) & ~0xF0u) | 0x20);
 }
@@ -239,7 +229,7 @@ void PreviewCameraSetupPort(CpuContext* cpu) {
     y = int16_t(int32_t(float(y) * heightScale));
     height = int16_t(int32_t(float(height) * heightScale));
     call(HudScaleX);
-    const float widthScale = float(double(Memory::ReadFloat32(kOne)) / double(call.F1()));
+    const float widthScale = float(double(Globals::FloatOne()) / double(call.F1()));
     x = int16_t(int32_t(float(x) * widthScale));
     width = int16_t(int32_t(float(width) * widthScale));
     const uint32_t camera = PlayerCamera(frame.Arg(13), 5);
@@ -260,7 +250,7 @@ void PreviewCameraResetPort(CpuContext* cpu) {
         rectangle[i] = Memory::ReadFloat32(full + kCameraViewport + 4 * i);
 
     SetCameraViewport(camera, rectangle);
-    const uint32_t aspect = Memory::Read8(kSplitCameras) ? 0x8065B504 + 4 * uint32_t(int32_t(int8_t(Memory::Read8(kPlayerIndex)))) : kViewAspect;
+    const uint32_t aspect = Globals::System().splitCameras ? 0x8065B504 + 4 * uint32_t(int32_t(int8_t(Globals::System().myPlayer))) : (Globals::kSystem + 0xa68);
     call(ViewCameraFovy);
     SetCameraPerspective(camera, call.F1(), Memory::ReadFloat32(aspect));
 }
@@ -318,13 +308,13 @@ void Scene(GuestCall& call, uint32_t r13, bool preview) {
 void DrawFrame(CpuContext* cpu) {
     const uint32_t r13 = cpu->gpr[13];
 
-    if (!Memory::Read8(kSystem + kRunning) || !Memory::Read32(r13 + kRoot))
+    if (!Globals::System().running || !Memory::Read32(r13 + kRoot))
         return;
 
     GuestFrame frame(cpu, 0x10);
     GuestCall call{cpu};
 
-    if (Memory::Read8(kSystem + kOnlineOnly) && uint8_t(call(GetOnlineMode)) != 1) {
+    if (Globals::System().resetPhase && uint8_t(call(GetOnlineMode)) != 1) {
         call(DrawGrabbedScreen, {0});
         return;
     }
@@ -336,9 +326,9 @@ void DrawFrame(CpuContext* cpu) {
     }
 
     if (call(TwoPlayers) == 0) {
-        if (Memory::Read8(kSystem + kGrabbed) == 1)
+        if (Globals::System().grabbed == 1)
             call(DrawGrabbedScreen, {1});
-        else if (Memory::Read8(kSystem + kBackground) != 0) {
+        else if (Globals::System().background != 0) {
             if (const uint32_t callback = Memory::Read32(r13 + kBackgroundCallback))
                 call(callback);
         }

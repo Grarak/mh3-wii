@@ -7,6 +7,7 @@
 // at online startup, for the configuration and the error code to show when
 // SOStartup fails. The guest's memcpy and memset stay guest calls.
 #include "abi_bridge.h"
+#include "guest_globals.h"
 #include "guest_call.h"
 #include "memory.h"
 
@@ -47,7 +48,6 @@ enum : uint32_t {
     kUnknownError = 0x80631990, // "Unknown SOStartup Error: %d"
 };
 
-constexpr uint32_t kCurrentThread = 0x800000E4;
 constexpr uint32_t kMsrEe = 0x8000;
 constexpr uint32_t kCrFloatArgs = 1u << (31 - 6);
 constexpr uint32_t kWorkBytes = 0x1B60;
@@ -109,7 +109,7 @@ int32_t OpenError(int32_t fd) {
 // it (into `data` when given), 4 and 6 write it (from `data`); others do
 // nothing. The name is the caller's, for nothing.
 int32_t Request(CpuContext* cpu, uint32_t data, int32_t command) {
-    if (!Memory::Read32(kCurrentThread))
+    if (!Globals::CurrentThread())
         return kNcdENoThread;
 
     Lock(cpu);
@@ -231,7 +231,7 @@ int32_t GetCurrentIpConfig(CpuContext* cpu, uint32_t config) {
 // 0x8051CE24: NCDGetLinkStatus: the device's status, or its second word when
 // that is 0 (-1 for a negative one).
 int32_t GetLinkStatus(CpuContext* cpu) {
-    if (!Memory::Read32(kCurrentThread))
+    if (!Globals::CurrentThread())
         return kNcdENoThread;
 
     Lock(cpu);
@@ -271,7 +271,7 @@ int32_t GetWirelessMacAddress(CpuContext* cpu, uint32_t address) {
     if (!address)
         return kNcdEInval;
 
-    if (!Memory::Read32(kCurrentThread))
+    if (!Globals::CurrentThread())
         return kNcdENoThread;
 
     Lock(cpu);
