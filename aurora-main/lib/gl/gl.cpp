@@ -165,6 +165,24 @@ struct State {
 };
 
 State g_state;
+
+// Texture creation, uploads and copies bind on a unit no draw samples. On a
+// sampling unit they replaced what the draw being prepared had bound there:
+// a material whose mask uploaded after its base drew the mask as its base.
+constexpr uint32_t ResourceTextureUnit = 15;
+
+void bind_resource_texture(GLuint texture) {
+  if (g_state.activeUnit != ResourceTextureUnit) {
+    glActiveTexture(GL_TEXTURE0 + ResourceTextureUnit);
+    g_state.activeUnit = ResourceTextureUnit;
+  }
+
+  if (g_state.textures[ResourceTextureUnit] != texture) {
+    glBindTexture(GL_TEXTURE_2D, texture);
+    g_state.textures[ResourceTextureUnit] = texture;
+  }
+}
+
 void capture_native_draw(std::string_view kind, uint32_t vertices, uint32_t indices, uint32_t instances = 1) {
   using namespace gfx::port_capture;
 
@@ -621,7 +639,7 @@ Texture::Texture(uint32_t width, uint32_t height, uint32_t mips, Format format, 
   auto create = [name = m_name, width, height, mips, format] {
     const auto& info = format_info(format);
     glGenTextures(1, &name->value);
-    glBindTexture(GL_TEXTURE_2D, name->value);
+    bind_resource_texture(name->value);
     glTexStorage2D(GL_TEXTURE_2D, static_cast<GLsizei>(std::max(mips, 1u)), info.internalFormat, static_cast<GLsizei>(width), static_cast<GLsizei>(height));
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, static_cast<GLint>(std::max(mips, 1u) - 1));
 
@@ -637,12 +655,6 @@ Texture::Texture(uint32_t width, uint32_t height, uint32_t mips, Format format, 
                                                                        : std::array<GLint, 4>{GL_RED, GL_RED, GL_RED, GL_GREEN};
       for (unsigned c = 0; c < 4; c++)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R + c, swizzle[c]);
-    }
-
-    g_state.activeUnit = UINT32_MAX;
-
-    for (auto& bound : g_state.textures) {
-      bound = UINT32_MAX;
     }
   };
 
@@ -683,7 +695,8 @@ bool render_target_reusable(const Texture& texture) noexcept {
   GLint active = -1;
   bool sampled = false;
 
-  for (unsigned unit = 0; unit < g_state.textures.size(); ++unit) {
+  // The resource unit only holds textures being written, never sampled.
+  for (unsigned unit = 0; unit < ResourceTextureUnit; ++unit) {
     auto bound = g_state.textures[unit];
 
     if (bound == UINT32_MAX) {
@@ -828,17 +841,7 @@ void write_texture(const TexturePtr& texture, uint32_t mip, uint32_t x, uint32_t
 void upload_texture(const Texture& texture, uint32_t mip, uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, uint32_t bytesPerRow) noexcept {
   gfx::port_capture::upload(&texture, mip, uint64_t(bytesPerRow) * height);
   const auto& info = format_info(texture.format);
-
-  if (g_state.activeUnit != 0) {
-    glActiveTexture(GL_TEXTURE0);
-    g_state.activeUnit = 0;
-  }
-
-  if (g_state.textures[0] != texture.gl()) {
-    glBindTexture(GL_TEXTURE_2D, texture.gl());
-    g_state.textures[0] = texture.gl();
-  }
-
+  bind_resource_texture(texture.gl());
   const uint32_t pixelsPerRow = bytesPerRow / info.bytesPerPixel;
   glPixelStorei(GL_UNPACK_ROW_LENGTH, pixelsPerRow == width ? 0 : static_cast<GLint>(pixelsPerRow));
   glTexSubImage2D(GL_TEXTURE_2D, static_cast<GLint>(mip), static_cast<GLint>(x), static_cast<GLint>(y), static_cast<GLsizei>(width), static_cast<GLsizei>(height), info.format, info.type, data);
@@ -1403,8 +1406,7 @@ void write_buffer(GLuint buffer, bool indices, const void* bytes, size_t size) n
 
 void copy_texture_region(GLuint source, GLuint dest, int32_t srcX, int32_t srcY, int32_t dstX, int32_t dstY, int32_t width, int32_t height) noexcept {
   glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer(source, 0));
-  glActiveTexture(GL_TEXTURE0);
-  glBindTexture(GL_TEXTURE_2D, dest);
+  bind_resource_texture(dest);
   glCopyTexSubImage2D(GL_TEXTURE_2D, 0, dstX, dstY, srcX, srcY, width, height);
   glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
   invalidate_state();
