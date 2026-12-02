@@ -165,9 +165,7 @@ void MemoryHost::AuditHostAccess(uint32_t address, size_t length) {
 
 bool Memory::TryRead32(uint32_t address, uint32_t& value) {
     if (const uint8_t* host = GuestFlat::HostPointer(address, sizeof(value))) {
-        uint32_t raw;
-        std::memcpy(&raw, host, sizeof(raw));
-        value = MemoryInline::MaybeByteSwap(raw);
+        value = MemoryInline::MaybeByteSwap(MemoryInline::HostLoad<uint32_t>(host));
         return true;
     }
 

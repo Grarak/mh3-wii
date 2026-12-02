@@ -111,9 +111,7 @@ inline double PpcLoadPairPsqFloatFromHostInline(const uint8_t* host) {
     // it turns the on-disk [ps0 big-endian][ps1 big-endian] byte layout into a
     // native uint64 with low 32 bits = ps1, high 32 bits = ps0 (this file's
     // documented packed-double lane convention).
-    uint64_t raw = 0;
-    std::memcpy(&raw, host, sizeof(raw));
-    const uint64_t swapped = __builtin_bswap64(raw);
+    const uint64_t swapped = __builtin_bswap64(MemoryInline::HostLoad<uint64_t>(host));
     return PpcBitCastToDoubleInline(PpcLoadPairPsqFloatBitsPackedInline(swapped));
 #endif
 }
@@ -127,8 +125,7 @@ inline void PpcStorePairPsqFloatToHostInline(uint8_t* host, double value) {
     // Inverse of the load path above: bswap64 is its own inverse, so applying
     // it to the quieted packed value reproduces the on-disk big-endian bytes.
     const uint64_t quieted = PpcStorePairPsqFloatBitsPackedInline(PpcBitCastToU64Inline(value));
-    const uint64_t swapped = __builtin_bswap64(quieted);
-    std::memcpy(host, &swapped, sizeof(swapped));
+    MemoryInline::HostStore(host, __builtin_bswap64(quieted));
 #endif
 }
 

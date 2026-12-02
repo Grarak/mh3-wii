@@ -99,17 +99,19 @@ inline T MaybeByteSwap(T value) {
         return value;
 }
 
-// Guest halfwords and words are read and written as host words: a direct
-// load or store at the host address, byte-swapped. may_alias, as translated
-// code reaches the same bytes through every width; aligned(1), as PowerPC
-// takes misaligned halfwords and words and the game uses them (0x800CF448
+// Guest bytes, halfwords, words and doublewords are read and written as host
+// values: a direct load or store at the host address, byte-swapped. may_alias,
+// as translated code reaches the same bytes through every width; aligned(1),
+// as PowerPC takes misaligned accesses and the game uses them (0x800CF448
 // reads a word pair at 0x8061B2B2 at boot). The Cortex-A9 takes those in
-// single loads and stores, but not merged into LDRD/LDM, which a 4-byte
-// alignment would let the compiler do. Debug builds (no NDEBUG) and
-// MH3_CHECK_ALIGNMENT builds report the first misaligned access of each
-// translated function. Bytes and doublewords stay byte copies.
+// single loads and stores (a doubleword in two LDR/STR), but not merged into
+// LDRD/LDM, which a natural alignment would let the compiler do. Debug builds
+// (no NDEBUG) and MH3_CHECK_ALIGNMENT builds report the first misaligned
+// access of each translated function.
+typedef uint8_t __attribute__((may_alias)) HostByte;
 typedef uint16_t __attribute__((may_alias, aligned(1))) HostHalf;
 typedef uint32_t __attribute__((may_alias, aligned(1))) HostWord;
+typedef uint64_t __attribute__((may_alias, aligned(1))) HostDouble;
 
 MKW_MEMORY_NO_INLINE MKW_MEMORY_COLD void ReportMisalignedAccess(const void* host, uint32_t size);
 
@@ -124,29 +126,38 @@ MKW_MEMORY_FORCE_INLINE void CheckAligned([[maybe_unused]] const uint8_t* host) 
 // The guest-order value at `host`.
 template <typename T>
 MKW_MEMORY_FORCE_INLINE T HostLoad(const uint8_t* host) {
-    if constexpr (sizeof(T) == 2) {
-        CheckAligned<T>(host);
+    static_assert(sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 || sizeof(T) == 8);
+
+    if constexpr (sizeof(T) == 1)
+        return static_cast<T>(*reinterpret_cast<const HostByte*>(host));
+
+    CheckAligned<T>(host);
+
+    if constexpr (sizeof(T) == 2)
         return static_cast<T>(*reinterpret_cast<const HostHalf*>(host));
-    } else if constexpr (sizeof(T) == 4) {
-        CheckAligned<T>(host);
+    else if constexpr (sizeof(T) == 4)
         return static_cast<T>(*reinterpret_cast<const HostWord*>(host));
-    } else {
-        T value;
-        std::memcpy(&value, host, sizeof(T));
-        return value;
-    }
+    else
+        return static_cast<T>(*reinterpret_cast<const HostDouble*>(host));
 }
 
 template <typename T>
 MKW_MEMORY_FORCE_INLINE void HostStore(uint8_t* host, T value) {
-    if constexpr (sizeof(T) == 2) {
-        CheckAligned<T>(host);
+    static_assert(sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 || sizeof(T) == 8);
+
+    if constexpr (sizeof(T) == 1) {
+        *reinterpret_cast<HostByte*>(host) = static_cast<uint8_t>(value);
+        return;
+    }
+
+    CheckAligned<T>(host);
+
+    if constexpr (sizeof(T) == 2)
         *reinterpret_cast<HostHalf*>(host) = static_cast<uint16_t>(value);
-    } else if constexpr (sizeof(T) == 4) {
-        CheckAligned<T>(host);
+    else if constexpr (sizeof(T) == 4)
         *reinterpret_cast<HostWord*>(host) = static_cast<uint32_t>(value);
-    } else
-        std::memcpy(host, &value, sizeof(T));
+    else
+        *reinterpret_cast<HostDouble*>(host) = static_cast<uint64_t>(value);
 }
 
 // Gekko stfs conversion is a bit-level narrowing operation.  In particular it
@@ -492,10 +503,8 @@ MKW_MEMORY_FORCE_INLINE ResolvedLoadPair ReadResolvedPair16(uint8_t* host, uint3
     if (!host)
         return {};
 
-    // Two halfwords: only halfword-aligned, so a byte copy, not a word.
-    uint32_t packed;
-    std::memcpy(&packed, host + rangeOffset, sizeof(packed));
-    packed = ByteSwap32(packed);
+    // Two halfwords: only halfword-aligned, which the aligned(1) word allows.
+    const uint32_t packed = ByteSwap32(*reinterpret_cast<const HostWord*>(host + rangeOffset));
     return {packed >> 16, packed & 0xFFFFu, true};
 }
 
@@ -514,8 +523,7 @@ MKW_MEMORY_FORCE_INLINE bool WriteResolvedPair16(uint8_t* host, uint32_t rangeOf
 #ifdef MH3_WRITE_WATCH
     return false; // every store goes through FlatStore's watch
 #endif
-    const uint32_t swapped = ByteSwap32(packed);
-    std::memcpy(host + rangeOffset, &swapped, sizeof(swapped));
+    *reinterpret_cast<HostWord*>(host + rangeOffset) = ByteSwap32(packed);
     return true;
 }
 
