@@ -25,9 +25,10 @@
 //
 // --spawn x,y,z moves the hunter there once the quest has placed them (the
 // player's move work, kind 2 in the table 0x8065AB04, position at +0x3C) and
-// that placement has held for kSpawnSettle frames: the field places the hunter
-// more than once while it starts. The arena's start area is its waiting room;
-// --spawn 0,300,0 drops the hunter into the pit.
+// that placement has held for kSpawnSettle frames after the loading screen:
+// the field places the hunter more than once while it starts. The arena's
+// start area is its waiting room; --spawn 0,300,0 drops the hunter into the
+// pit.
 //
 // --spawn exit:n instead puts the hunter, kExitSettle steps into the field,
 // into the current area's exit toward area n (numbered as on the map), and the
@@ -297,6 +298,13 @@ void FieldJumpFrame(uint64_t gameFrame) {
 
     if (!jump.spawn)
         return;
+
+    // The field places the hunter again as its loading screen ends; a slow
+    // load (the Vita's memory card) outlasts the settle.
+    if (LoadProgress::Showing()) {
+        jump.placedAt = 0;
+        return;
+    }
 
     if (!jump.placedAt)
         jump.placedAt = gameFrame;
