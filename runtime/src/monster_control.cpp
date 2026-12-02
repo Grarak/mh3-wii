@@ -24,7 +24,7 @@
 //                         out its counter do: stages, breaks, effects
 //                         (enemy_parts.cpp)
 //   face DEGREES          set its yaw
-//   goto X Y Z            place it
+//   goto X Y Z|here       place it (here: 500 units along x from the hunter)
 //   area N|here           move it into the game's area N (here: the
 //                         hunter's), as its record's area at setup
 //   hunter save|back      remember the local hunter's place, put it back
@@ -238,8 +238,18 @@ void Run(GuestCall& game, Control& c, const std::string& line) {
     } else if (word == "face" && in >> x) {
         if (need())
             game.Call<SetAngles>({work}, {0.0, double(x), 0.0});
-    } else if (word == "goto" && in >> x >> y >> z) {
-        if (need())
+    } else if (word == "goto" && in >> arg) {
+        // goto X Y Z, or goto here: beside the hunter (500 units along x).
+        const uint32_t plw = arg == "here" ? Cheats::LocalPlayer() : 0;
+        std::istringstream place(line.substr(line.find(arg)));
+
+        if (plw) {
+            x = F(plw + kHunterPosition) + 500.0f;
+            y = F(plw + kHunterPosition + 4);
+            z = F(plw + kHunterPosition + 8);
+        }
+
+        if ((plw || (place >> x >> y >> z)) && need())
             game.Call<SetPosition>({work}, {double(x), double(y), double(z)});
     } else if (word == "area" && in >> arg) {
         if (need()) {
