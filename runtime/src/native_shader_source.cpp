@@ -587,6 +587,13 @@ void main() {
     vec4 overlay = shade.overlay, kv = shade.kv;
 #endif
     vec4 result = vec4(min((t0.rgb + overlay.rgb * t1.rgb * t2.rgb) * v_color0.rgb * 2.0, vec3(1.0)), t0.a * v_color0.a * kv.a);
+#elif MODULATE && MODULATE_ONE && OVERLAY
+#if MATERIAL_GPU
+    vec4 overlay = coefficient(6), kv = coefficient(3);
+#else
+    vec4 overlay = shade.overlay, kv = shade.kv;
+#endif
+    vec4 result = vec4(min((t0.rgb + overlay.rgb * t1.rgb * t2.rgb) * v_color0.rgb, vec3(1.0)), t0.a * v_color0.a * kv.a);
 #elif MODULATE && MODULATE_DOUBLE
     vec4 result = vec4(min(t0.rgb * v_color0.rgb * 2.0, vec3(1.0)), t0.a * v_color0.a);
 #elif MODULATE && MODULATE_HALF
@@ -1274,6 +1281,15 @@ real4 main(real4 v_color0 : COLOR0, float2 v_uv0 : TEXCOORD0, float2 v_uv1 : TEX
     real4 result;
     result.rgb = min((t0.rgb + overlay.rgb * t1.rgb * t2.rgb) * v.rgb * 2.0h, 1.0h);
     result.a = t0.a * v.a * kv.a;
+#elif MODULATE && MODULATE_ONE && OVERLAY
+#if MATERIAL_GPU
+    real4 overlay = coefficient(6), kv = coefficient(3);
+#else
+    real4 overlay = shade.overlay, kv = shade.kv;
+#endif
+    real4 result;
+    result.rgb = min((t0.rgb + overlay.rgb * t1.rgb * t2.rgb) * v.rgb, 1.0h);
+    result.a = t0.a * v.a * kv.a;
 #elif MODULATE && MODULATE_DOUBLE
     // Written out, as the BASIC forms below; the product is never negative, so
     // min clamps it for a cycle less than saturate (psp2shaderperf
@@ -1525,7 +1541,9 @@ bool ScaledModulate(const NativeShaderVariant& variant) {
         return false;
 
     const bool plain = variant.textures == 1 && !variant.overlay;
-    return (variant.form == NativeShaderForm::Double && (plain || (variant.textures == 3 && variant.overlay))) || (variant.form == NativeShaderForm::Half && plain);
+    const bool overlay3 = variant.textures == 3 && variant.overlay;
+    return (variant.form == NativeShaderForm::Double && (plain || overlay3)) || (variant.form == NativeShaderForm::Half && plain) ||
+           (variant.form == NativeShaderForm::One && overlay3);
 }
 
 // Animated picks are evaluated by one-texture MODULATE programs only: their
@@ -1544,7 +1562,7 @@ std::string FragmentDefines(const NativeShaderFragmentKey& key) {
            Define("LINEAR_FOG", key.linear_fog) + Define("PURE_MODULATE", key.pure_modulate) + Define("TARGET_ALPHA_ONE", key.target_alpha_one) + Define("MATERIAL_GPU", key.material_gpu) +
            Define("DYNAMIC", key.dynamic) + Define("BASIC_LERP", key.basic_lerp) + Define("RASTER_PRODUCT", key.raster_product) + Define("BASIC_VERTEX_MIX", key.form == NativeShaderForm::VertexMix) +
            Define("BASIC_MASK_MIX", key.form == NativeShaderForm::MaskMix) + Define("MODULATE_DOUBLE", key.form == NativeShaderForm::Double) +
-           Define("MODULATE_HALF", key.form == NativeShaderForm::Half) + (key.vertex_lerp ? Define("VERTEX_LERP", 1) : "");
+           Define("MODULATE_HALF", key.form == NativeShaderForm::Half) + Define("MODULATE_ONE", key.form == NativeShaderForm::One) + (key.vertex_lerp ? Define("VERTEX_LERP", 1) : "");
 }
 
 std::string GlslVertex(const NativeShaderVertexKey& key) {
@@ -1795,7 +1813,7 @@ std::string NativeShaderVertexName(const NativeShaderVertexKey& key) {
 
 std::string NativeShaderFragmentName(const NativeShaderFragmentKey& key) {
     static constexpr const char* models[NativeShaderModelCount] = {"basic", "modulate", "layers", "chain"};
-    static constexpr const char* FormNames[NativeShaderFormCount] = {"", "_vmix", "_mmix", "_x2", "_half"};
+    static constexpr const char* FormNames[NativeShaderFormCount] = {"", "_vmix", "_mmix", "_x2", "_half", "_x1"};
     return std::string(models[unsigned(key.model)]) + (key.model == NativeShaderModel::Chain ? std::to_string(key.chain) : "") + "_t" + std::to_string(key.textures) +
            (key.overlay ? "_overlay" : "") + (key.pure_modulate ? "_pure" : "") +
            (key.alpha_test ? "_alpha" : "") + (key.fog ? (key.linear_fog ? "_fog_linear" : "_fog") : "") + (key.target_alpha_one ? "_a1" : "") +

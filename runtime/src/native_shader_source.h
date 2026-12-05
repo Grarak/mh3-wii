@@ -74,10 +74,14 @@ enum class NativeShaderForm : uint8_t {
     Double,
 
     // t0 * v / 2, alpha t0 * v (one-texture MODULATE).
-    Half
+    Half,
+
+    // min((t0 + k * t1 * t2) * v, 1), alpha t0 * v * c (1x overlay MODULATE:
+    // monster bodies such as Lagiacrus).
+    One
 };
 
-inline constexpr unsigned NativeShaderFormCount = 5;
+inline constexpr unsigned NativeShaderFormCount = 6;
 
 struct NativeShaderVariant {
     // Vertex stage

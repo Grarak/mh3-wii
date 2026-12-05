@@ -668,8 +668,12 @@ NativeShaderForm ModulateForm(const mh3_shade_material& shading) {
     if (shading.model != MH3_SHADE_MODULATE || shading.pure_modulate || !(shading.quality & MH3_SHADE_EXACT) || shading.alpha.scale || !Product(shading.color, false))
         return NativeShaderForm::General;
 
-    if (shading.overlay)
-        return shading.textures == 3 && shading.color.scale == 1 && Product(shading.alpha, true, false) ? NativeShaderForm::Double : NativeShaderForm::General;
+    if (shading.overlay) {
+        if (shading.textures != 3 || !Product(shading.alpha, true, false))
+            return NativeShaderForm::General;
+
+        return shading.color.scale == 1 ? NativeShaderForm::Double : shading.color.scale == 0 ? NativeShaderForm::One : NativeShaderForm::General;
+    }
 
     if (shading.textures != 1 || !Product(shading.alpha, true))
         return NativeShaderForm::General;
