@@ -54,7 +54,7 @@ aurora::NativeTextureSource SourceOf(const mh3_native_texture_binding& binding) 
     source.asset = input.asset_id;
     source.generation = input.generation;
     source.mutable_source = input.mutable_source;
-    source.original_image = NativeTextureResourceIsOriginal(input.payload_address, input.generation);
+    source.original_image = input.original_image != 0;
     const size_t bytes = aurora::native_texture_source_size(source.format, source.width, source.height, source.levels);
     source.bytes = {Memory::GetPointer(input.payload_address, bytes), bytes};
 
@@ -85,7 +85,7 @@ aurora::NativeTextureSource SourceOf(const mh3_native_texture_binding& binding) 
             source.palette_format = palette.format;
             source.palette_entries = palette.entries;
             source.palette_generation = palette.generation;
-            source.original_palette = NativeTextureResourceIsOriginal(palette.payload_address, palette.generation);
+            source.original_palette = palette.original_palette != 0;
         }
     }
 
@@ -160,6 +160,8 @@ void BindNativePalette(uint32_t slot, const mh3_native_palette_source& palette, 
 
     const bool rebind = owner == NativeOwner::Render;
     palettes[slot] = palette;
+    if (!rebind && palette.generation && !palette.original_palette)
+        palettes[slot].original_palette = NativeTextureResourceIsOriginal(palette.payload_address, palette.generation) ? 1 : 0;
 
     if (rebind) {
         // Indexed images resolve their palette when bound: rebind them.
@@ -187,8 +189,11 @@ void BindNativeTexture(const mh3_native_texture_binding& binding, NativeOwner ow
     // Deferred model preparation binds the Render backend directly.
     if (owner == NativeOwner::Render)
         BindBackend(binding, memo);
-    else
+    else {
         texture = {binding, true};
+        if (binding.source.generation && !binding.source.original_image)
+            texture.value.source.original_image = NativeTextureResourceIsOriginal(binding.source.payload_address, binding.source.generation) ? 1 : 0;
+    }
 
     Changed(owner);
 }

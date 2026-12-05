@@ -159,11 +159,13 @@ void MarkNativeTextureProduced(uint32_t payload, uint64_t generation) {
     for (auto& item : O().textures)
         if (item.second.source.payload_address == payload && generation > item.second.source.generation) {
             mh3_texture_source_updated(&item.second.source, generation);
+            item.second.source.original_image = 0;
             ++O().revision;
         }
     for (auto& item : O().palettes)
         if (item.second.payload_address == payload && item.second.generation != generation) {
             item.second.generation = generation;
+            item.second.original_palette = 0;
             ++O().revision;
         }
 }
@@ -173,6 +175,7 @@ mh3_native_texture_source ReadNativeResTexture(uint32_t reference) {
     mh3_native_texture_source source{};
     Checked(mh3_texture_source_read({GuestRange(resource, size), size}, resource, &source));
     source.generation = ReadNativeTextureGeneration(source.payload_address);
+    source.original_image = NativeTextureResourceIsOriginal(source.payload_address, source.generation) ? 1 : 0;
     return source;
 }
 
@@ -181,6 +184,7 @@ mh3_native_palette_source ReadNativeResPalette(uint32_t reference) {
     mh3_native_palette_source source{};
     Checked(mh3_palette_source_read({GuestRange(resource, size), size}, resource, &source));
     source.generation = ReadNativeTextureGeneration(source.payload_address);
+    source.original_palette = NativeTextureResourceIsOriginal(source.payload_address, source.generation) ? 1 : 0;
     return source;
 }
 
@@ -188,6 +192,7 @@ void StoreNativeTextureObject(uint32_t object, const mh3_native_texture_binding&
     Checked(mh3_texture_compat_store({GuestRange(object, 32), 32}, &binding));
     auto copy = binding;
     mh3_texture_source_updated(&copy.source, ReadNativeTextureGeneration(copy.source.payload_address));
+    copy.source.original_image = NativeTextureResourceIsOriginal(copy.source.payload_address, copy.source.generation) ? 1 : 0;
     PutTexture(object, copy);
 }
 
@@ -198,12 +203,14 @@ bool EqualNativeTextureBinding(const mh3_native_texture_binding& a, const mh3_na
     const auto& q = b.sampler;
     return x.resource_address == y.resource_address && x.payload_address == y.payload_address && x.asset_id == y.asset_id && x.format == y.format && x.width == y.width &&
            x.height == y.height && x.levels == y.levels && x.min_lod == y.min_lod && x.max_lod == y.max_lod && x.generation == y.generation && x.indexed == y.indexed &&
-           x.mutable_source == y.mutable_source && p.wrap_s == q.wrap_s && p.wrap_t == q.wrap_t && p.min_filter == q.min_filter && p.mag_filter == q.mag_filter &&
-           p.anisotropy == q.anisotropy && p.lod_bias == q.lod_bias && p.bias_clamp == q.bias_clamp && p.edge_lod == q.edge_lod && a.map_id == b.map_id && a.tlut_id == b.tlut_id;
+           x.mutable_source == y.mutable_source && x.original_image == y.original_image && p.wrap_s == q.wrap_s && p.wrap_t == q.wrap_t && p.min_filter == q.min_filter &&
+           p.mag_filter == q.mag_filter && p.anisotropy == q.anisotropy && p.lod_bias == q.lod_bias && p.bias_clamp == q.bias_clamp && p.edge_lod == q.edge_lod &&
+           a.map_id == b.map_id && a.tlut_id == b.tlut_id;
 }
 
 bool EqualNativePaletteSource(const mh3_native_palette_source& a, const mh3_native_palette_source& b) {
-    return a.resource_address == b.resource_address && a.payload_address == b.payload_address && a.format == b.format && a.entries == b.entries && a.generation == b.generation;
+    return a.resource_address == b.resource_address && a.payload_address == b.payload_address && a.format == b.format && a.entries == b.entries && a.generation == b.generation &&
+           a.original_palette == b.original_palette;
 }
 
 uint64_t ReadNativeTextureObjectRevision() {
@@ -224,6 +231,7 @@ mh3_native_texture_binding NativeTextureObject(uint32_t object) {
 
         if (mh3_texture_compat_read({GuestRange(object, 32), 32}, &rebuilt) == MH3_RES_OK) {
             mh3_texture_source_updated(&rebuilt.source, ReadNativeTextureGeneration(rebuilt.source.payload_address));
+            rebuilt.source.original_image = NativeTextureResourceIsOriginal(rebuilt.source.payload_address, rebuilt.source.generation) ? 1 : 0;
             return rebuilt;
         }
 
@@ -279,6 +287,7 @@ void StoreNativePaletteObject(uint32_t object, const mh3_native_palette_source& 
     if (generation > copy.generation)
         copy.generation = generation;
 
+    copy.original_palette = NativeTextureResourceIsOriginal(copy.payload_address, copy.generation) ? 1 : 0;
     PutPalette(object, copy);
 }
 
@@ -295,6 +304,7 @@ mh3_native_palette_source NativePaletteObject(uint32_t object) {
             if (const uint64_t generation = ReadNativeTextureGeneration(rebuilt.payload_address); generation > rebuilt.generation)
                 rebuilt.generation = generation;
 
+            rebuilt.original_palette = NativeTextureResourceIsOriginal(rebuilt.payload_address, rebuilt.generation) ? 1 : 0;
             return rebuilt;
         }
 
@@ -355,9 +365,22 @@ uint64_t ProduceNativeTextureSource(uint32_t payload) {
 void InitializeNativeTextureSource(uint32_t reference, bool palette) {
     const uint32_t payload = palette ? ReadNativeResPalette(reference).payload_address : ReadNativeResTexture(reference).payload_address;
     const uint64_t generation = ProduceNativeTextureSource(payload);
-    std::lock_guard lock(generationLock);
-    initialized_generations.insert_or_assign(payload, generation);
-    generationRevision.fetch_add(1, std::memory_order_release);
+    {
+        std::lock_guard lock(generationLock);
+        initialized_generations.insert_or_assign(payload, generation);
+        generationRevision.fetch_add(1, std::memory_order_release);
+    }
+    std::lock_guard lock(objectsLock);
+    for (auto& item : O().textures)
+        if (item.second.source.payload_address == payload && item.second.source.generation == generation) {
+            item.second.source.original_image = 1;
+            ++O().revision;
+        }
+    for (auto& item : O().palettes)
+        if (item.second.payload_address == payload && item.second.generation == generation) {
+            item.second.original_palette = 1;
+            ++O().revision;
+        }
 }
 
 void CopyNativeResourceObjects(uint32_t destination, uint32_t source, bool palette) {

@@ -12,7 +12,7 @@ typedef struct mh3_native_texture_source {
     uint32_t resource_address, payload_address, asset_id, format, width, height, levels;
     float min_lod, max_lod;
     uint64_t generation;
-    uint8_t indexed, mutable_source;
+    uint8_t indexed, mutable_source, original_image;
 } mh3_native_texture_source;
 
 typedef struct mh3_native_sampler {
@@ -30,6 +30,7 @@ typedef struct mh3_native_texture_binding {
 typedef struct mh3_native_palette_source {
     uint32_t resource_address, payload_address, format, entries;
     uint64_t generation;
+    uint8_t original_palette;
 } mh3_native_palette_source;
 
 typedef struct mh3_native_material_state {
