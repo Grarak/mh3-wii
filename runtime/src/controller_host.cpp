@@ -239,7 +239,7 @@ bool EnvironmentOn(const char* name) {
     return value && *value && std::strcmp(value, "0") != 0;
 }
 
-std::atomic<bool> swapStartSelect{EnvironmentOn("MH3_SWAP_START_SELECT")}, chordWindow{EnvironmentOn("MH3_CHORD_WINDOW")};
+std::atomic<bool> swapStartSelect{EnvironmentOn("MH3_SWAP_START_SELECT")};
 
 // The live controls as the options change them.
 ClassicControllerSample WithControlOptions(ClassicControllerSample sample) {
@@ -247,13 +247,8 @@ ClassicControllerSample WithControlOptions(ClassicControllerSample sample) {
         sample.buttons = mh3_classic_swap_start_select(sample.buttons);
 
     static mh3_chord_window window{};
-
-    if (chordWindow.load(std::memory_order_relaxed)) {
-        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-        sample.buttons = mh3_chord_window_apply(&window, sample.buttons, seconds);
-    } else {
-        window = {};
-    }
+    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    sample.buttons = mh3_chord_window_apply(&window, sample.buttons, seconds);
 
     return sample;
 }
@@ -265,14 +260,6 @@ bool SwapStartSelectSetting() {
 
 void SetSwapStartSelectSetting(bool on) {
     swapStartSelect.store(on, std::memory_order_relaxed);
-}
-
-bool ChordWindowSetting() {
-    return chordWindow.load(std::memory_order_relaxed);
-}
-
-void SetChordWindowSetting(bool on) {
-    chordWindow.store(on, std::memory_order_relaxed);
 }
 
 ClassicControllerSample ReadHostController() {

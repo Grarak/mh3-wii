@@ -40,14 +40,11 @@ ClassicControllerSample ReadVitaController();
 #endif
 void SetControllerTestSample(std::optional<ClassicControllerSample> sample);
 
-// The player's control options, applied to the live controls (the launcher's
-// settings; MH3_SWAP_START_SELECT=1 and MH3_CHORD_WINDOW=1 on a host): START
-// and SELECT exchanged, as on the PSP, and the chord window (two face buttons
-// pressed within 1/30 s read as one chord: mh3_chord_window_apply).
+// The player's control option, applied to the live controls (the launcher's
+// setting; MH3_SWAP_START_SELECT=1 on a host): START and SELECT exchanged, as
+// on the PSP.
 bool SwapStartSelectSetting();
 void SetSwapStartSelectSetting(bool on);
-bool ChordWindowSetting();
-void SetChordWindowSetting(bool on);
 
 // Holds the pointer at (x, y) on the game's picture (0..1), or lets the host
 // pointer through again (debug port `point`).

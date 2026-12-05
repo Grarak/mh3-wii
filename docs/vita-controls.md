@@ -28,15 +28,13 @@ stays live during playback.
 | − | SELECT | SELECT | Per control style |
 | HOME | — | L3 + R3 | HOME Menu |
 
-Two launcher settings change the buttons (`MH3_SWAP_START_SELECT=1` and
-`MH3_CHORD_WINDOW=1` on Linux):
+A launcher setting changes START/SELECT (`MH3_SWAP_START_SELECT=1` on Linux):
 
 - **START/SELECT: PSP** swaps them, as in the PSP Monster Hunters: START
   opens the pause menu, SELECT kicks.
-- **Button chords: Lenient** reads two of ○, ×, △ and □ pressed within
-  1/30 s as one chord (the △ + ○ moves), the window the Wii's 30 fps gave.
-  The first of them waits up to 1/30 s for the second; at higher frame
-  rates the strict setting needs both in the same frame.
+
+Face-button chords (two of ○, ×, △ and □ pressed within 1/30 s, such as △ + ○
+moves) are always grouped into one chord, matching the Wii's 30 fps window.
 
 "Per control style": the game's Classic Style 1/2 options decide the field
 actions. Every Classic control stays where it is on the original controller,
