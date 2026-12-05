@@ -599,11 +599,11 @@ uint32_t FrameCheck(uint32_t self, uint32_t mode, bool ahead, double frame, doub
         return to < frame;
     case 3:
     case 7:
-        return reached >= frame && reached <= end;
+        return (reached >= frame && reached <= end) || (GameStep::Scale() != 1.0 && frame <= end && from < frame && reached > end);
     case 4:
-        return reached > frame && reached <= end;
+        return (reached > frame && reached <= end) || (GameStep::Scale() != 1.0 && frame < end && from <= frame && reached > end);
     case 5:
-        return reached >= frame && reached < end;
+        return (reached >= frame && reached < end) || (GameStep::Scale() != 1.0 && frame < end && from < frame && reached >= end);
     default:
         return 0;
     }
