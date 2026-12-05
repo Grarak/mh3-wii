@@ -15,7 +15,8 @@ MH3-specific changes:
 - MH3 ABI bridge removes Mario Kart's argument rewrite at `0x8023BD38` and its
   native CPU-call address catalog.
 - Checked-memory FlatLoad/FlatStore also cover translator-proven stack accesses;
-  MH3's initial memory backend does not reserve WiiCompiled's fixed host window.
+  the runtime now uses flat guest memory (`runtime/include/guest_flat_memory.h`)
+  with a fixed host window on Linux and folded fixed views on Vita and WebAssembly.
 
 The port retains static PowerPC-to-C++ translation and native host compilation.
 There is no CPU interpreter or JIT fallback in this runtime.
