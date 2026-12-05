@@ -1,6 +1,7 @@
 #pragma once
-// Host diagnostics only. Vita reads the prepared image/palette allocation
-// directly; it never links this CPU expansion or a compression encoder.
+// Morton-order helper and CPU decoders for prepared native texture packs.
+// Vita uses native_texture_morton for compact runtime texture packing and
+// reads prepared packs directly without CPU decompression.
 #include <aurora/fatal.hpp>
 #include "native_texture_pack.hpp"
 #include <cstring>

@@ -153,15 +153,17 @@ void BindNativePalette(uint32_t slot, const mh3_native_palette_source& palette, 
 
     if (slot >= palettes.size() || !palette.payload_address || !palette.entries || palette.entries > 16384 || palette.format > 2)
         MH3_THROW(std::runtime_error("Invalid native palette binding"));
+    const bool rebind = owner == NativeOwner::Render;
+    mh3_native_palette_source resolved = palette;
+    if (!rebind && resolved.generation && !resolved.original_palette)
+        resolved.original_palette = NativeTextureResourceIsOriginal(resolved.payload_address, resolved.generation) ? 1 : 0;
+
     // Materials rebind their palettes on every draw; an unchanged binding keeps
     // the revision, so the frame packet need not capture and compare a copy.
-    if (!std::memcmp(&palettes[slot], &palette, sizeof palette))
+    if (!std::memcmp(&palettes[slot], &resolved, sizeof resolved))
         return;
 
-    const bool rebind = owner == NativeOwner::Render;
-    palettes[slot] = palette;
-    if (!rebind && palette.generation && !palette.original_palette)
-        palettes[slot].original_palette = NativeTextureResourceIsOriginal(palette.payload_address, palette.generation) ? 1 : 0;
+    palettes[slot] = resolved;
 
     if (rebind) {
         // Indexed images resolve their palette when bound: rebind them.
@@ -184,16 +186,17 @@ void BindNativeTexture(const mh3_native_texture_binding& binding, NativeOwner ow
 
     auto& texture = textures[binding.map_id];
 
-    if (texture.valid && BytesEqual(&texture.value, &binding, sizeof binding))
+    mh3_native_texture_binding resolved = binding;
+    if (owner != NativeOwner::Render && resolved.source.generation && !resolved.source.original_image)
+        resolved.source.original_image = NativeTextureResourceIsOriginal(resolved.source.payload_address, resolved.source.generation) ? 1 : 0;
+
+    if (texture.valid && BytesEqual(&texture.value, &resolved, sizeof resolved))
         return;
     // Deferred model preparation binds the Render backend directly.
     if (owner == NativeOwner::Render)
-        BindBackend(binding, memo);
-    else {
-        texture = {binding, true};
-        if (binding.source.generation && !binding.source.original_image)
-            texture.value.source.original_image = NativeTextureResourceIsOriginal(binding.source.payload_address, binding.source.generation) ? 1 : 0;
-    }
+        BindBackend(resolved, memo);
+    else
+        texture = {resolved, true};
 
     Changed(owner);
 }

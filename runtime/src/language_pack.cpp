@@ -218,7 +218,7 @@ std::vector<uint8_t> Header(const Contents& c, uint64_t filesAt) {
 
 } // namespace
 
-// MH3_LANGUAGE_DIR puts it elsewhere (a devkit's host0:).
+// MH3_LANGUAGE_DIR overrides the default languages directory.
 std::filesystem::path Directory(const std::filesystem::path& gameData) {
     const char* directory = std::getenv("MH3_LANGUAGE_DIR");
     return directory && *directory ? std::filesystem::path(directory) : gameData / "languages";

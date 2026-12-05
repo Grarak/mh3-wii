@@ -480,9 +480,9 @@ void ParticleState(CpuContext *cpu, uint32_t strategy, uint32_t particle, uint32
 // A quad with a corner nearer than the projection's near plane. Underwater, a
 // bubble effect's large rotating quads sweep through the camera; GX clips them
 // at the near plane, GXM does not clip depth, and a corner a unit or two from
-// the eye made the quad cover the screen for a frame (the blue flashes, todo
-// 3.5). Such a quad is dropped whole: clipping it on the GPU (user clip
-// planes) still left flashes on the device.
+// the eye made the quad cover the screen for a frame (blue flashes). Such a
+// quad is dropped whole: clipping it on the GPU (user clip planes) still left
+// flashes on the device.
 bool NearerThanNear(const mh3_effect_quad &q) {
     const auto &state = GetNativeDrawState();
 

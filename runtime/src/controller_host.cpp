@@ -239,11 +239,23 @@ bool EnvironmentOn(const char* name) {
     return value && *value && std::strcmp(value, "0") != 0;
 }
 
-std::atomic<bool> swapStartSelect{EnvironmentOn("MH3_SWAP_START_SELECT")};
+// -1: unread (reads MH3_SWAP_START_SELECT lazily after platform init); 0/1: off/on.
+std::atomic<int8_t> swapStartSelect{-1};
+
+bool LoadSwapStartSelect() {
+    int8_t value = swapStartSelect.load(std::memory_order_relaxed);
+    if (value < 0) {
+        value = EnvironmentOn("MH3_SWAP_START_SELECT") ? 1 : 0;
+        int8_t expected = -1;
+        if (!swapStartSelect.compare_exchange_strong(expected, value, std::memory_order_relaxed))
+            value = expected;
+    }
+    return value != 0;
+}
 
 // The live controls as the options change them.
 ClassicControllerSample WithControlOptions(ClassicControllerSample sample) {
-    if (swapStartSelect.load(std::memory_order_relaxed))
+    if (LoadSwapStartSelect())
         sample.buttons = mh3_classic_swap_start_select(sample.buttons);
 
     static mh3_chord_window window{};
@@ -255,11 +267,11 @@ ClassicControllerSample WithControlOptions(ClassicControllerSample sample) {
 } // namespace
 
 bool SwapStartSelectSetting() {
-    return swapStartSelect.load(std::memory_order_relaxed);
+    return LoadSwapStartSelect();
 }
 
 void SetSwapStartSelectSetting(bool on) {
-    swapStartSelect.store(on, std::memory_order_relaxed);
+    swapStartSelect.store(on ? 1 : 0, std::memory_order_relaxed);
 }
 
 ClassicControllerSample ReadHostController() {

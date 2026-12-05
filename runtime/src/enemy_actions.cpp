@@ -400,7 +400,7 @@ void DeferTick(CpuContext* ctx, uint32_t work) {
     for (uint32_t i = 0; i < 12; i += 4)
         Memory::Write32(work + 0x36C + i, R32(work + kDeferPos + i));
 
-    SetAction(ctx, work, R8(work + kDeferMode), R8(work + kDeferSub), 3, 0x8012839Cu);
+    SetAction(ctx, work, R8(work + kDeferMode), R8(work + kDeferSub), 3, 0x80128BCCu);
 }
 
 void DeferTickPort(CpuContext* ctx) {

@@ -53,7 +53,10 @@ int main() {
         Check(SDL_SetJoystickVirtualAxis(stick, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 32767), "left trigger");
         SDL_UpdateJoysticks();
         auto state = ReadHostController();
-        Check(state.buttons == 0x6010, "Classic A, down, L trigger mapping");
+        Check(state.buttons == 0x6000, "down and L trigger immediate while face button waits in chord window");
+        SDL_Delay(40);
+        state = ReadHostController();
+        Check(state.buttons == 0x6010, "Classic A commits after chord window, with down and L trigger");
 
         // Full diagonals: the full report length (452 past the play) split over both axes.
         Check(state.leftX == 380 && state.leftY == 380 && state.rightX == -380 && state.rightY == -380, "stick ranges and Y inversion");
@@ -87,6 +90,8 @@ int main() {
         Check(stick != nullptr, "open reconnected joystick");
         Check(SDL_SetJoystickVirtualButton(stick, SDL_GAMEPAD_BUTTON_SOUTH, true), "press south");
         SDL_UpdateJoysticks();
+        Check(ReadHostController().buttons == 0, "fresh face button waits in chord window after reconnect");
+        SDL_Delay(40);
         Check(ReadHostController().buttons == 0x40, "reconnect and Classic B mapping");
         Check(SDL_DetachVirtualJoystick(id), "detach reconnected gamepad");
         SDL_CloseJoystick(stick);

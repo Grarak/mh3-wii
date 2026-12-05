@@ -38,8 +38,8 @@
 #include <vector>
 
 namespace {
-// mh3sp/ca.der from MH3SP-Riivolution.zip: the MH3SP CA, which signs the
-// community server's certificate (same subject and size as Nintendo's).
+// MH3SP CA certificate (DER), which signs the community server's certificate
+// (same subject and size as Nintendo's Class 2 CA).
 constexpr uint8_t kMh3spCa[] = {
 #include "mh3sp_ca.inc"
 };

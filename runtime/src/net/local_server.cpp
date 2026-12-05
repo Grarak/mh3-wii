@@ -418,10 +418,13 @@ struct Client {
 
 State* state = nullptr;
 
-const bool trace = std::getenv("MH3_LOCAL_SERVER_TRACE") != nullptr;
+bool TraceEnabled() {
+    static const bool trace = std::getenv("MH3_LOCAL_SERVER_TRACE") != nullptr;
+    return trace;
+}
 
 void Dump(const char* direction, uint32_t id, uint32_t port, const Bytes& data) {
-    if (!trace)
+    if (!TraceEnabled())
         return;
 
     std::fprintf(stderr, "PAT %u %s %08X", port, direction, id);

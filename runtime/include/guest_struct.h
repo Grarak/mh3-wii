@@ -24,6 +24,9 @@ class Be {
     static_assert(std::is_arithmetic_v<T> && (sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4), "Be<T>: 8-, 16- or 32-bit values");
 
     using Bits = std::conditional_t<sizeof(T) == 1, uint8_t, std::conditional_t<sizeof(T) == 2, uint16_t, uint32_t>>;
+    typedef uint16_t __attribute__((may_alias)) AlignedHalf;
+    typedef uint32_t __attribute__((may_alias)) AlignedWord;
+    using AlignedBits = std::conditional_t<sizeof(T) == 1, MemoryInline::HostByte, std::conditional_t<sizeof(T) == 2, AlignedHalf, AlignedWord>>;
 
     alignas(sizeof(T)) uint8_t bytes_[sizeof(T)];
 
@@ -37,11 +40,15 @@ public:
     }
 
     operator T() const {
-        return std::bit_cast<T>(MemoryInline::MaybeByteSwap(*reinterpret_cast<const Bits*>(bytes_)));
+        if constexpr (sizeof(T) > 1)
+            MemoryInline::CheckAligned<Bits>(bytes_);
+        return std::bit_cast<T>(MemoryInline::MaybeByteSwap(*reinterpret_cast<const AlignedBits*>(bytes_)));
     }
 
     Be& operator=(T value) {
-        *reinterpret_cast<Bits*>(bytes_) = MemoryInline::MaybeByteSwap(std::bit_cast<Bits>(value));
+        if constexpr (sizeof(T) > 1)
+            MemoryInline::CheckAligned<Bits>(bytes_);
+        *reinterpret_cast<AlignedBits*>(bytes_) = MemoryInline::MaybeByteSwap(std::bit_cast<Bits>(value));
         return *this;
     }
 
@@ -82,7 +89,14 @@ struct Pad {
 // The guest data at `address` (cached MEM1 or MEM2) as T.
 template <typename T>
 T& GuestAt(uint32_t address) {
-    return *reinterpret_cast<T*>(GuestFlat::HostCached(address));
+    uint8_t* host = GuestFlat::HostCached(address);
+    if constexpr (alignof(T) > 1) {
+#if !defined(NDEBUG) || defined(MH3_CHECK_ALIGNMENT)
+        if (reinterpret_cast<uintptr_t>(host) & (alignof(T) - 1)) [[unlikely]]
+            MemoryInline::ReportMisalignedAccess(host, uint32_t(alignof(T)));
+#endif
+    }
+    return *reinterpret_cast<T*>(host);
 }
 
 // The cached guest address of a host address GuestFlat::HostCached gave.
