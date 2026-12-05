@@ -95,7 +95,7 @@ What the logic may still do beside the draw, and how it waits:
 
 ## Why
 
-The game thread was the Vita's limit. Devkit, Alatreon, the same build,
+The game thread was the Vita's limit. Vita, Alatreon, the same build,
 last 25 s of single runs:
 
 | | Inline | Overlapped |
@@ -116,8 +116,8 @@ alternating runs each:
 
 Spinning instead of parking moved the walk's start from 0.67 to 0.54 ms
 after its launch and the join's wait from 1.32 to 1.24 ms per frame. The Pi 5
-ran the village, Moga (1060), the sandship (14002), The Decisive Battle
-(2006) and Alatreon for 120 s each with the walk on the draw thread without
+ran the village, Moga Woods (quest 1060), the sandship (quest 14002), The
+Decisive Battle (quest 2006) and Alatreon for 120 s each with the walk on the draw thread without
 a failure of the recording checks. Conflicts that remain (texture SRT and
 animation results read a step late, effect data the logic changes beside
 the effect draw) showed no visible effect so far.

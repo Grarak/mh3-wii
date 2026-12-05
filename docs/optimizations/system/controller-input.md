@@ -18,7 +18,7 @@ about 90..187 along an axis change the result ([controls](../../vita-controls.md
   Remote with a Classic Controller, channels 1-3 are empty. The bridge
   supplies probe results, data-format changes, controller information,
   deferred callbacks, raw Classic reports, and a 5 ms feed into the SDK's
-  auto-sampling ring (WPAD bridge). The game's own
+  auto-sampling ring. The game's own
   button and stick processing runs unchanged. Motion, speaker and rumble
   are not implemented.
 - **The pointer**: the Vita's front touch screen (the mouse's left button
@@ -39,8 +39,14 @@ about 90..187 along an axis change the result ([controls](../../vita-controls.md
   linearly to full length at 80% of the travel past the dead zone, then the
   rest of the report range; `WPADClampStick`'s play is added back so the
   game sees the stick's real direction.
-- **Scripted input** (development builds): `MH3_INPUT=record=,playback=`
-  logs and replays the resulting Classic report indexed by game time, so a
+- **Face-button chord window and START/SELECT swap**: live face-button
+  presses pass through a 1/30 s chord window (`mh3_chord_window_apply`),
+  grouping two-button moves such as △ + ○ reliably at high frame rates.
+  `MH3_SWAP_START_SELECT=1` (or the Vita launcher setting) swaps START and
+  SELECT to match PSP Monster Hunter conventions.
+- **Scripted input**: `MH3_INPUT=record=PATH,playback=PATH`
+  logs and replays the resulting Classic report indexed by game time (enabled in
+  all builds so release PGO runs can replay scripts; `camera=` is development-only), so a
   recording replays the same on every host and frame rate. The time is in
   30 Hz frames with a fraction: a log keeps changes closer together than a
   frame, as a high frame rate reads them, instead of rounding them to the

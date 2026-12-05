@@ -15,7 +15,7 @@ by role (`aurora::pin_current_thread`, `aurora-main/include/aurora/thread_role.h
 
 | Core | Threads |
 | --- | --- |
-| 0 | the render thread (GXM, uniform writes, model preparation) |
+| 0 | the render thread (GXM, uniform writes, model preparation), plus the disc reader (`ThreadRole::Reader`, shared with core 3) |
 | 1 | the draw thread (the 3D scene of the previous step) |
 | 2 | the game thread, alone |
 | 3 | workers: the audio mixer, the guest worker, the disc reader, the RVZ decode worker, the display callback |
@@ -48,9 +48,13 @@ disc reads, the effect job) had no underruns.
 `aurora-main/include/aurora/thread_role.hpp` (condensed):
 
 ```cpp
-const unsigned core = role == ThreadRole::Game ? 2 : role == ThreadRole::Worker ? 3 : 0; // Render: core 0
-int result = sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(),
-    role == ThreadRole::Any ? SCE_KERNEL_CPU_MASK_USER_0 | SCE_KERNEL_CPU_MASK_USER_1 : SCE_KERNEL_CPU_MASK_USER_0 << core);
+const unsigned mask = role == ThreadRole::Any ? SCE_KERNEL_CPU_MASK_USER_0 | SCE_KERNEL_CPU_MASK_USER_1
+                    : role == ThreadRole::Reader ? SCE_KERNEL_CPU_MASK_USER_0 | SCE_KERNEL_CPU_MASK_USER_3
+                    : role == ThreadRole::Game ? SCE_KERNEL_CPU_MASK_USER_2
+                    : role == ThreadRole::Draw ? SCE_KERNEL_CPU_MASK_USER_1
+                    : role == ThreadRole::Worker ? SCE_KERNEL_CPU_MASK_USER_3
+                    : SCE_KERNEL_CPU_MASK_USER_0; // Render: core 0
+int result = sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), mask);
 ```
 
 ## Applying it to another Wii game

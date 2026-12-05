@@ -40,11 +40,12 @@ below it (high-level emulation):
 - **OS alarms** (`runtime/src/os_alarm.cpp`): the SDK still creates,
   inserts, cancels and reschedules alarms; only the decrementer interrupt
   is replaced by a check of the alarm queue at pump points.
-- **One guest thread.** There is no guest thread scheduler. `OSSleepTicks`
-  stops the game if another guest thread is runnable while it sleeps; MH3
-  never needs a switch there. (A second host thread does run guest code,
-  the [guest worker](../threading/guest-worker.md), but only on jobs the game thread
-  hands it.)
+- **Cooperative guest threads.** Offline play runs on one guest thread;
+  when online play starts additional OS threads, `runtime/src/guest_threads.cpp`
+  runs one guest thread at a time on a baton across host threads (see
+  [online play](../../online.md#guest-threads)). A second host thread also runs
+  guest work on the [guest worker](../threading/guest-worker.md) for jobs the
+  game thread hands it.
 - **The DOL's sections** are read into guest memory at boot from the
   user's disc (`sys/main.dol` in the game data, checked by SHA-1;
   `runtime/src/dol_sections.cpp`): the translated code runs natively, but
@@ -94,6 +95,5 @@ Game-specific: the SDK functions' addresses (find them by signature or
 from symbols; MH3's SEL file exports many names), and whether the game
 needs real thread switching. A game that sleeps or waits on a message
 queue while another guest thread must run needs a scheduler for guest
-threads (the inherited `runtime/include/fiber_manager.h` describes one for
-host fibers; this port does not use it). Find out early: put a check like
+threads (as in `runtime/src/guest_threads.cpp`). Find out early: put a check like
 `OSSleepTicks`'s at every blocking SDK call and run the game.

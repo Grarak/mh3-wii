@@ -23,11 +23,12 @@ module is linked offline at that address and translated like the DOL:
 - **Boot modules** (`hbm_data`, `com_data`, `lobby_data`, `demo_data`,
   `quest_data` at their boot bases) are linked into an analysis copy of the
   DOL by `scripts/prepare_rso_translation.py` and translated with it.
-- **Field and map overlays** are 15 separate translation profiles
+- **Field, online, and map overlays** are 18 separate translation profiles
   (`scripts/translate_rso_overlays.py`): `map_village`, `quest_field`
   (`quest_data` relocated to 0x808C76A0, where the field puts it),
-  `enemy_field` (0x80972F40) and `map00_field`-`map11_field` (all at
-  0x80AA4500). Each profile has its own host symbol prefix
+  `enemy_field` (0x80972F40), `map00_field`-`map11_field` (all at
+  0x80AA4500), plus the online overlays `net_data`, `map_town_online`, and
+  `map_town_quest`. Each profile has its own host symbol prefix
   (`mh3_<profile>_...`), because the same guest addresses hold different
   code in different profiles.
 - **The game's own loader still runs.** It reads the file, relocates the

@@ -21,9 +21,9 @@ Tags:
 - **[code]**: read from the file named.
 - **[doc]**: stated in this repository's note named (the notes it drew on
   were folded into the pages under `docs/optimizations/`).
-- **[devkit]**, **[Pi 5]**, **[arm64]**: measured on that machine (a PS Vita
-  development kit, a Raspberry Pi 5 running the Cortex-A9 build, an arm64
-  Linux build with software rendering), with the source in brackets (a note or a commit subject).
+- **[Vita]**, **[Pi 5]**, **[arm64]**: measured on that machine (a PS Vita
+  hardware unit, a Raspberry Pi 5 running the Cortex-A9 build, an arm64
+  Linux build with software rendering), with the source in brackets (a page or a commit subject).
 - **[psp2cgc]**: a psp2shaderperf estimate of a program compiled by Sony's
   compiler; cycles, not device time.
 - **[sdk]**: from Sony's documentation; not measured in this repository.
@@ -51,7 +51,7 @@ this port uses; the sections after it explain each row.
 | GX | What it is on the Wii | On GXM in this port | Section |
 | --- | --- | --- | --- |
 | The FIFO and display lists | command stream, decoded by the GPU | frame packets of typed records, replayed by a render thread; indexed U16 triangle lists | 2 |
-| TEV stages, konst colours, swap tables | up to 16 combiner stages of register state | two fixed shading models in an offline-compiled bank; constants in uniform blocks | 3, 4 |
+| TEV stages, konst colours, swap tables | up to 16 combiner stages of register state | four fixed shading models in an offline-compiled bank; constants in uniform blocks | 3, 4 |
 | XF matrix memory, matrix index per vertex | ten position/normal matrices loaded per batch | a per-draw palette uniform block; skinned meshes blend bones in the vertex program | 8 |
 | XF lights and channels | per-vertex colour lighting | vertex program variants (none, 1-8 spot lights, general), Scene block | 3 |
 | Texture coordinate generation, post matrices | XF texgen | vertex program texgen kinds per role; animated SRT in a uniform block | 3, 4 |
@@ -69,23 +69,24 @@ this port uses; the sections after it explain each row.
 ## 2. Recording: packets on one thread, GXM on another
 
 During the game only one thread calls libgxm: the render thread, on core
-1, owns the context, the shader patcher and every allocation the GPU reads [doc:
-renderer status, "GXM rules"]. The game thread (core 2) records a frame
+0, owns the context, the shader patcher and every allocation the GPU reads
+([core layout](../threading/core-layout.md)). The game thread (core 2) records a frame
 packet: model items, material geometry, clears and scene feedback
 operations, with draw state captured per component only when it changed
 ([render thread](../threading/render-thread.md)); the 3D scene's part is recorded by a
-draw thread on core 3 while the game thread runs the next logic step
-([pipelined draw](../threading/pipelined-draw.md)). Geometry is written once into the
+draw thread on core 1 while the game thread runs the next logic step
+([pipelined draw](../threading/pipelined-draw.md)), and helper workers share core 3.
+Geometry is written once into the
 packet's arenas; on the Vita the render thread copies each draw's geometry
 into the GPU frame slot, because GXM reads geometry in place and the packet
-arena is reused [doc: render thread].
+arena is reused ([render thread](../threading/render-thread.md)).
 
 Why a separate thread: the GXM calls, uniform writes and model preparation
 moved off the game thread, which is the Vita's limit. On the Pi 5 the same
 change took Alatreon from 49 to 145 game frames per second [Pi 5: commit
 "Move drawing and present to a render thread fed by frame packets"]. The
-devkit's render thread spent about 70 µs per model draw
-[devkit: [gpu-skinning.md](gpu-skinning.md), `MH3_PROFILE=census`], so its
+Vita's render thread spent about 70 µs per model draw
+[Vita: [gpu-skinning.md](gpu-skinning.md), `MH3_PROFILE=census`], so its
 time grows with the number of draws (sections 8 and 9).
 
 Draw calls are always indexed U16 triangle lists (`sceGxmDraw` with
@@ -101,12 +102,14 @@ no primitive restart on GXM [sdk].
 and its vertex programs 271-848 [psp2cgc: commit "Shade native draws with
 fixed hand-written programs instead of TEV"], and a retail Vita cannot
 compile new programs at run time (section 4). A survey of every material on
-the disc found 92 combiner topologies, three of them covering 92.5% [doc:
-render plan]. The port classifies each material once into:
+the disc found 92 combiner topologies, three of them covering 92.5%
+([fixed shading models](fixed-shading-models.md)). The port classifies each material once into
+one of four models (**MODULATE**, **BASIC**, **LAYERS**, and **CHAIN**; see
+[fixed shading models](fixed-shading-models.md)):
 
 - **MODULATE**: `((t0·w0 + t1·w1 + offset [+ overlay·t1·t2]) · (v·kv + kc) + d) · s`;
   the plain one-texture form costs 8 cycles in half precision (12 in
-  float) [psp2cgc: shader specializations], the pure one-texture form with
+  float) [psp2cgc: [shader specializations](shader-specializations.md)], the pure one-texture form with
   fog 7 since the fog amount comes from the vertex stage [psp2cgc: commit
   "Compute fog per vertex and light far lights from the eye"].
 - **BASIC**: `(d + bias ± mix(a, b, c)) · scale`, the general fallback, 51-97
@@ -114,8 +117,10 @@ render plan]. The port classifies each material once into:
   effect particles), the equation is affine in the texel: the program
   computes base and slope from uniforms only, which GXM's secondary program
   evaluates once per draw, and does one multiply-add per fragment, 13 → 7
-  cycles. The 3D scene's time did not change [psp2cgc, devkit: commit "Fold
+  cycles. The 3D scene's time did not change [psp2cgc, Vita: commit "Fold
   the one-texture lerp equation into a multiply-add"].
+- **LAYERS** and **CHAIN**: multi-stage additive sums and multi-texture monster/ground chains
+  (see [fixed shading models](fixed-shading-models.md)).
 
 How each GX feature lands in the programs (`runtime/src/native_shader_source.cpp`,
 `runtime/native/mh3_shade.c`) [code]:
@@ -132,7 +137,7 @@ How each GX feature lands in the programs (`runtime/src/native_shader_source.cpp
   that is exact where a triangle's corners all lie inside the fog range;
   across the range's ends the clamp is taken at the corners. Alatreon's main
   scene: 3D 10.70/11.01 → 8.75/9.12 ms per frame, GPU busy 17.49/18.13 →
-  15.76/16.47 ms [devkit: commit "Compute fog per vertex and light far lights
+  15.76/16.47 ms [Vita: commit "Compute fog per vertex and light far lights
   from the eye"]. Before that, a linear fragment variant without the `exp2`
   term had saved 6 of 25 cycles for one texture.
 - **Lighting and texgen** are vertex program variants: 0-8 spot lights or
@@ -146,8 +151,8 @@ How each GX feature lands in the programs (`runtime/src/native_shader_source.cpp
   vertex 2e4 units away [psp2cgc: same commit].
 - **Blending** is part of the fragment program: the patcher builds one
   program per blend and output state (`PatchedProgram`), and consecutive
-  draws with the same state reuse the last variant without a lookup [doc:
-  material uniforms]. GX's subtract mode becomes REVERSE_SUBTRACT with both
+  draws with the same state reuse the last variant without a lookup
+  ([material uniforms](material-uniform-blocks.md)). GX's subtract mode becomes REVERSE_SUBTRACT with both
   factors one; of the logic-op modes only COPY (a plain write) and NOOP (no
   colour write) are supported, and any other stops the game [code:
   `runtime/src/native_render_state.cpp`, `raster.cpp`].
@@ -158,8 +163,8 @@ How each GX feature lands in the programs (`runtime/src/native_shader_source.cpp
   stops with an error if it occurs (`RequireEarlyDepth`,
   `runtime/src/native_material.cpp`) [code].
 - **Texture reads** use their varying unmodified, so the hardware issues
-  them before the program runs (non-dependent reads) [doc: render thread;
-  sdk]. This matters for SGX performance: a
+  them before the program runs (non-dependent reads) ([render thread](../threading/render-thread.md);
+  [sdk]). This matters for SGX performance: a
   non-dependent read is fetched while the program waits to be scheduled and
   its result is ready when it starts, while a read whose coordinates the
   fragment program computes stalls it on the fetch [sdk]. Texgen, texture
@@ -168,14 +173,14 @@ How each GX feature lands in the programs (`runtime/src/native_shader_source.cpp
   (an explicit `tex2Dlod` level made the read dependent) [code:
   `runtime/src/native_shader_source.cpp`, `aurora-main/lib/gxm/utility/`].
 
-Rules learned on hardware [doc: renderer status, "GXM rules"]:
+Rules learned on hardware:
 
 - A float4 MODULATE equation compiled to a masked upper-lane multiply-add
   that returned zero blue and alpha on the device (the offline and runtime
   compilers produced the same code). Computing RG and BA as two float2
   chains fixed it.
 - The same bug hit a uniform-only product: `coefficient * float4(rgb, alpha)` in
-  a material's animated picks returned alpha 0 **[devkit]**. Colour stayed right,
+  a material's animated picks returned alpha 0 [Vita]. Colour stayed right,
   so only materials that read that alpha showed it: alpha-tested ones drew
   nothing. Separate colour and alpha products fix it, at no cost; two lanes at
   a time works too, but tripled one program's cycles.
@@ -192,7 +197,7 @@ Rules learned on hardware [doc: renderer status, "GXM rules"]:
   vertex per USSE thread instead of four. Written as scalar selects and
   lerps they compile to parallel programs: the spot-lit vertex program 153
   cycles per instance → 146.75 parallel, the main scene's TA 3.9 → 3.5 ms
-  per frame [psp2cgc, devkit: commit "Keep the Vita mesh vertex programs in
+  per frame [psp2cgc, Vita: commit "Keep the Vita mesh vertex programs in
   parallel mode"]. A branch on a uniform keeps parallel mode.
 - **Half precision**: colours in `half`, texture coordinates in `float`;
   11 significant bits against the target's 8, so results differ by at most
@@ -200,8 +205,8 @@ Rules learned on hardware [doc: renderer status, "GXM rules"]:
   Sony's GXM guide says [sdk]: a texture result or colour widened to
   `float`, or a `float` chain narrowed back, costs extra instructions, so a
   chain stays in one precision and only coordinates use `float`. Together with resolving some coefficients on the CPU it
-  took Alatreon from 19.06 to 16.53 ms of GPU work per frame [devkit: shader
-  specializations].
+  took Alatreon from 19.06 to 16.53 ms of GPU work per frame [Vita: [shader
+  specializations](shader-specializations.md)].
 
 ## 4. An offline shader bank
 
@@ -209,27 +214,27 @@ The Vita build embeds every program it can bind, compiled by Sony's
 `psp2cgc` at build time ([shader bank](offline-shader-bank.md)):
 
 - The program sources are a function of a small key; the generator
-  enumerates the whole key domain: 4,180 vertex and 576 fragment stages of
-  the fixed models, 35 stages of fixed GLSL programs (copy and palette
-  conversion, depth peek, scene feedback) converted to Cg, and 8 stages of
-  hand-written Cg utilities, 4,799 in all [code: the generator's count]. The first bank, 2,648 programs, was 13.6 MB of GXP embedded
-  as 1.01 MB with a zstd dictionary; the current one is 27.6 MB of GXP
-  embedded as 2.2 MB [code: a development build's `shader_bank.json`]. A program is decompressed the first time it is bound, and a
-  quest binds a few dozen [doc: shader bank].
+  enumerates the whole key domain (fixed models, fixed GLSL programs converted
+  to Cg, and 8 hand-written Cg utilities): 4,222 vertex and 1,210 fragment
+  stages, 5,432 in all [code: the generator's count]. The first bank (2,648
+  programs) was 13.6 MiB of GXP embedded as 1.01 MiB with a zstd dictionary;
+  the current one is 28.8 MiB of GXP embedded as 2.27 MiB [code: `shader_bank.json`].
+  A program is decompressed the first time it is bound, and a quest binds a
+  few dozen ([shader bank](offline-shader-bank.md)).
 - `psp2cgc -O3 -fastmath -nofastprecision -fastint` under Wine in Docker;
   each GXP is cached by a hash of compiler, options and source. Stages that
-  fail at `-O3` are built at `-O2` (ten skinned mesh vertex programs in the
-  current bank); on arm64 build hosts `QEMU_CPU=core2duo` avoids crashes
-  of the i386 compiler under qemu-user [doc: shader bank].
+  fail at `-O3` are built at `-O2` (none in the current bank, up to ten in
+  earlier ones); on arm64 build hosts `QEMU_CPU=core2duo` avoids crashes
+  of the i386 compiler under qemu-user ([shader bank](offline-shader-bank.md)).
 - Release builds have no runtime compiler: a miss stops the game.
   Development builds compile a miss with the on-device compiler
-  (`libshacccg.suprx` through vitaShaRK) and report it. On the devkit that
-  compiler cost seconds per program at first sight [doc: shader bank]; Sony's
+  (`libshacccg.suprx` through vitaShaRK) and report it. On the Vita that
+  compiler cost seconds per program at first sight ([shader bank](offline-shader-bank.md)); Sony's
   documentation reports tens of milliseconds to tens of seconds per program
   [sdk].
 - `psp2shaderperf` gives cycle counts per program; the specializations
   were chosen with them, and the larger ones were confirmed with Razor
-  captures on the devkit ([shader specializations](shader-specializations.md)).
+  captures on the Vita ([shader specializations](shader-specializations.md)).
 
 ## 5. Memory: CDRAM for everything the GPU reads
 
@@ -241,9 +246,10 @@ textures, render targets, converted models and material blocks [code:
 budgeted at zero. Sony's documentation recommends CDRAM for textures, meshes
 and render targets, an uncached main-memory ring for data the CPU rewrites
 every frame, and never cached main memory for anything the GPU reads during
-the frame [sdk]. This port puts its per-frame data (the frame slots'
-vertices, indices and uniforms) in CDRAM as well; whether an uncached
-main-memory ring would be faster for it has not been measured here.
+the frame [sdk]. This port puts its per-frame vertex/index/uniform slots in
+CDRAM as well (and particle quads in uncached main memory; see
+[CDRAM budget](../platforms/vita-cdram-budget.md) for measured CPU write
+bandwidths).
 
 The device splits the CDRAM left after libgxm's own allocations
 [code: `device.cpp`, `native_capacity.hpp`]:
@@ -254,7 +260,7 @@ The device splits the CDRAM left after libgxm's own allocations
 | Auxiliary blocks | 3 × 256 KiB (vertex IDs, pixel-clip quad, utility quad) |
 | Converted models | 16 MiB reserved (peak seen: 5.25 MiB) |
 | Driver headroom | 8 MiB |
-| Texture and display arena | the rest: 47 MiB on the devkit [devkit: commit "Give GXM textures 47 MiB of CDRAM by reserving 16 MiB for models"] |
+| Texture and display arena | the rest: 47 MiB on the Vita [Vita: commit "Give GXM textures 47 MiB of CDRAM by reserving 16 MiB for models"] |
 
 Rules this port follows:
 
@@ -267,24 +273,24 @@ Rules this port follows:
   reading it back is slow. The mesh draw's 512-byte vertex block is built on the stack
   and copied once into the frame's uniform memory instead of being cleared
   there and filled field by field, and rigid draws leave the palette slots
-  their shader does not read unwritten, about 1.3 KB fewer CDRAM writes per
-  rigid draw [doc: render thread, "Per-draw work on the render thread"]. A
+  their shader does not read unwritten, about 1.3 KiB fewer CDRAM writes per
+  rigid draw ([render thread](../threading/render-thread.md)). A
   material block that the CPU must resolve reads 144 bytes back and is kept
-  rare [doc: material uniforms].
+  rare ([material uniforms](material-uniform-blocks.md)).
 - **Persistent data is uploaded once.** Material blocks (784 bytes per
   classified structure) go into a 512 KiB CDRAM chunk at their first draw
   and are shared by every draw of that structure; only the 272-byte animated
   block is per draw, and it is reused when the material, texture and SRT
-  revisions are unchanged [doc: material uniforms].
+  revisions are unchanged ([material uniforms](material-uniform-blocks.md)).
 - **Textures are read straight into CDRAM** from the converted packs
-  (`sceIoPread` into the allocation), with no decode or staging copy [doc:
-  texture packs].
+  (`sceIoPread` into the allocation), with no decode or staging copy
+  ([compressed textures](../assets/compressed-textures.md)).
 
 ### Texture formats
 
 GX formats are converted when the game loads a file
 ([asset conversion](../assets/load-time-asset-conversion.md)), into formats GXM samples
-directly [code: `texture.cpp`; doc: texture packs]:
+directly [code: `texture.cpp`]:
 
 | Wii | GXM | Notes |
 | --- | --- | --- |
@@ -297,8 +303,8 @@ control word (`sceGxmTextureSetLodBias`) when it is exactly representable in
 eighths between -3.875 and 4; anything else stops the game rather than
 rounding a material's bias [code: `sampler_bias.hpp`]. A texture whose
 image changes gets a new allocation while a scene still reads the old one,
-which retires at its fragment notification, with no wait [doc: texture
-packs].
+which retires at its fragment notification, with no wait
+([compressed textures](../assets/compressed-textures.md)).
 
 ## 6. Scenes on a tile-based GPU
 
@@ -307,34 +313,34 @@ packs].
   per size and kept, with `scenesPerFrame` 8 [code: `device.cpp`]. The
   Alatreon fight has eight scenes per frame: the 3D scene (8.75-9.12 ms of 3D
   work), the scene capture, four glare passes, the 2D layers and the present
-  (0.61 ms) [devkit: GPU capture].
+  (0.61 ms) [Vita: GPU capture].
 - **One tap where filtering is exact.** A 2:1 box downsample that starts on
   a texel boundary averages each 2×2 block, which one bilinear sample at the
   block's shared corner does with the same weights: the glare's 160×112 and
   80×56 levels take one tap instead of four, 0.25 → 0.20 ms per frame
-  [devkit: commit "Sample exact glare halvings once"]. The present samples
+  [Vita: commit "Sample exact glare halvings once"]. The present samples
   texel centres when it copies at the source's size, where point sampling
   equals linear filtering: 0.61 → 0.58 ms; the pass is bound by memory
-  traffic, not filtering [devkit: commit "Point-sample the present when it
+  traffic, not filtering [Vita: commit "Point-sample the present when it
   copies at the source's size"].
 - **Do not load or store depth nobody reads.** A scene whose first operation
   is a full depth clear starts from the depth surface's background value
   with force-load disabled; the packet replay clears depth before colour so
   that the clear starts the scene. Main scene 3D 19.7 → 17.5 ms per frame,
-  GPU busy median 29.6 → 27.4 ms [devkit: commit "Start the main scene from a
+  GPU busy median 29.6 → 27.4 ms [Vita: commit "Start the main scene from a
   cleared depth instead of loading it on the Vita"]. The replay also tells
   the renderer, per depth texture, whether anything after the scene reads
   depth; if nothing does, the store is skipped, and if a scene ever loads
   depth its predecessor did not store, the renderer logs once and stores
   everything from then on [code: `renderer.cpp`, `depth_scene`].
 - **Keep hidden-surface removal on.** Colour masking prevents hidden-surface
-  removal (Sony's libgxm overview, cited in [doc: shader specializations]).
+  removal (Sony's libgxm overview, cited in [shader specializations](shader-specializations.md)).
   GX draws often write RGB and keep alpha. Every frame starts with a full
   clear to alpha 1, each render target carries a certificate that its
   stored alpha is all 1, and an unblended RGB-only draw to a certified
   target writes alpha 1 with a full mask instead. Desert quest GPU work
-  20.89 → 18.53 ms per frame, main framebuffer 3D 13.44 → 11.07 ms [devkit:
-  shader specializations].
+  20.89 → 18.53 ms per frame, main framebuffer 3D 13.44 → 11.07 ms [Vita:
+  [shader specializations](shader-specializations.md)].
 - **Pixel-exact scissor** uses the mask bit: a mask-update fragment program
   draws a full-target quad with stencil function NEVER (clearing the mask)
   and the scissor rectangle with ALWAYS (setting it); region clip is left
@@ -343,14 +349,14 @@ packs].
   scene with depth or a scissor [code: `renderer.cpp`].
 - **Render to texture without copies.** An EFB copy becomes a draw into a
   native render target, which later draws sample directly; nothing is read
-  back to the CPU [doc: [scene feedback](scene-feedback.md)]. Passes that
+  back to the CPU ([scene feedback](scene-feedback.md)). Passes that
   used the EFB as scratch space get simpler: the glare no longer draws its
-  capture back, which saved 1.4 ms of 3D time per frame [devkit: commit
+  capture back, which saved 1.4 ms of 3D time per frame [Vita: commit
   "Skip the glare's draw-back of the scene it has just captured"].
 - **No scene dependency flags.** No vertex program reads GPU-written data,
   so a scene's vertex work may overlap the previous scene's fragment work;
   Sony requires the dependency flags only when a fragment result feeds a
-  later vertex job [doc: GX replacement].
+  later vertex job ([GX replacement](gx-replacement.md)).
 - **Draw order inside a tile**: Sony's documentation recommends opaque, then
   discard, then blended draws [sdk]. This port keeps the game's own
   order and does not move discard draws, although the GPU guide describes a
@@ -375,8 +381,8 @@ Nothing in the frame loop waits for the GPU [code: `device.cpp`,
 - **Admission, not waiting.** Before preparing a packet the render thread
   checks whether the slot is still pending or three flips are queued; if so
   it skips the packet's draw (its resource tasks still run). Allowing three
-  pending flips instead of two took the devkit's displayed rate in the
-  Alatreon fight from 30.5 to 42.0 fps [devkit: triple buffering].
+  pending flips instead of two took the Vita's displayed rate in the
+  Alatreon fight from 30.5 to 42.0 fps [Vita: [presentation](presentation.md)].
 - **The display callback** (core 0) sets each buffer for the next VBlank and
   waits for it there, never on the render or game thread.
 - **Retirement by notification.** Replaced textures, retired model packs
@@ -399,48 +405,46 @@ matrices) next to the Draw block (`BUFFER[0]`) and the Scene block
 (`BUFFER[1]`) [code: `draw_memory.cpp`, `native_shader_source.cpp`]. That
 reproduces GX exactly but multiplies draws: in the Alatreon fight about 260
 model draws came from about 74 meshes, Alatreon's body mesh drew 101 times,
-and the render thread spent about 70 µs per draw [devkit:
+and the render thread spent about 70 µs per draw [Vita:
 [gpu-skinning.md](gpu-skinning.md)].
 
 Skinned meshes therefore draw once ([GPU skinning](gpu-skinning.md)): each
 vertex carries four palette rows and weights from its envelope, the replay
 writes the mesh's rows (rigid draw matrices, and bone view matrices times
 inverse bind matrices) into a skinned Palette block of up to 255 rows, and
-the vertex program blends three rows per influence. Devkit, Alatreon fight:
+the vertex program blends three rows per influence. Vita, Alatreon fight:
 about 142 draws instead of 330, the render thread 14 ms per frame instead of
-22.8 [devkit: commit "Draw skinned model meshes once, blending bones in the
+22.8 [Vita: commit "Draw skinned model meshes once, blending bones in the
 vertex shader"]. The limits to check for another game: influences per
 envelope (MH3: 2-4, 13 with more) and rows per mesh against the uniform
 block.
 
 ## 9. The per-draw budget
 
-On the devkit in the Alatreon fight the game thread was the limit (about
+On the Vita in the Alatreon fight the game thread was the limit (about
 24.7 ms per frame in the baseline); the render thread took 17.5-19.4 ms per
 packet before GPU skinning and about 14 ms after it, and the GPU 15.7 ms of
-busy time per frame in the baseline devkit: [baseline,
-commit "Draw skinned model meshes once, blending bones in the vertex
-shader"]. The draw now overlaps the next logic step in every build
+busy time per frame [Vita: commit "Draw skinned model meshes once, blending
+bones in the vertex shader"]. The draw now overlaps the next logic step in every build
 ([pipelined draw](../threading/pipelined-draw.md)): 56.4 logical and 54.0 displayed fps
-[devkit: commit "Split the world matrix pass with the guest worker in every
-build"], with 15.76-16.47 ms of GPU work per frame [devkit: GPU capture]. The
+[Vita: commit "Split the world matrix pass with the guest worker in every
+build"], with 15.76-16.47 ms of GPU work per frame [Vita: GPU capture]. The
 render thread's time is mostly per-draw CPU work, which is what to cut:
 
 - **Fewer draws**: cull on the CPU (the SGX culls after vertex shading
   [sdk]; the port's two box tests skip 28-34% of scene models and
-  10-11% of mesh draws [devkit: renderer status]), merge adjacent same-state
+  10-11% of mesh draws [Vita: [culling](culling.md)]), merge adjacent same-state
   geometry (particles: 45-48% of submissions join the previous draw [arm64:
-  effects port]), and skin on the GPU (section 8).
+  [particle batching](particle-batching.md)]), and skin on the GPU (section 8).
 - **Fewer bytes per draw**: reference immutable material and pose versions
   instead of copying them ([state versions](../threading/state-versions.md)); write each
   uniform block once; skip identical vertex-array rebinds.
 - **Fewer lookups per draw**: keep the last program, blend variant, model
   GPU record and frustum while their inputs repeat; no locks on the draw
-  path; `FastMap` instead of `std::map` [doc: render thread, "Per-draw work on
-  the render thread"].
+  path; `FastMap` instead of `std::map` ([render thread](../threading/render-thread.md)).
 - **Mind the Cortex-A9**: structs of 64 bytes or more are copied with
   `__aeabi_memcpy8`, there is no integer divide, and every `pthread_self`
-  or mutex goes through TLS [doc: render thread].
+  or mutex goes through TLS ([render thread](../threading/render-thread.md)).
 
 ## 10. Measuring
 

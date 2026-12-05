@@ -75,7 +75,7 @@ game reads it (`AssetCache`, `runtime/src/asset_cache.cpp`):
   read a 1.5 MiB payload in 5.6-6.6 s. The next area's stage model, loaded
   while the hunter was still in the previous area, was still being read
   when the area first drew it; the render thread read it again from the
-  card, and the screen stayed black for 5.95 s after Now Loading (devkit,
+  card, and the screen stayed black for 5.95 s after Now Loading (Vita,
   island quest area 1 to 2). Unbuffered: 0.23 s, the fade.
 - No converted asset is distributed: everything is made from the user's
   disc on their device.

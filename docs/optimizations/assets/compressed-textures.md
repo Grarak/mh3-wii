@@ -43,6 +43,13 @@ needs:
   allows. An 854×480 CMPR texture is 256 KiB as BC1 in a 1024×512 footprint
   instead of 1.6 MiB as RGBA8.
 
+- **Runtime-decoded textures stay compact on GXM too** (`aurora-main/lib/gfx/native_texture.cpp`):
+  dynamic textures that are not in the offline cache (such as runtime-generated
+  font atlases for translations) are packed directly into compact GXM formats
+  rather than expanded to RGBA8 (`I4` → swizzled `P4_ABGR`, 2 MiB instead of
+  16 MiB for a 2048×2048 atlas; `I8` → `U8_RRRR`; `IA4`/`IA8` → `U8U8_GRRR`;
+  `RGB565` → `RGB565`).
+
 The format choice runs twice per texture with the same result: once to
 plan the pack's layout (`TexturePayloadBytes`), so the conversion workers
 can write each payload in place, and once to convert it. The texture packs

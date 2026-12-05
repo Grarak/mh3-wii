@@ -101,7 +101,7 @@ real4 result;
 result.rg = saturate((base_rg * (v.rg * kv.rg + kc.rg) + d.rg) * s.rg);
 result.ba = saturate((base_ba * (v.ba * kv.ba + kc.ba) + d.ba) * s.ba);
 #if ALPHA_TEST
-if (result.a < ALPHA_RANGE.x || result.a >= ALPHA_RANGE.y)
+if (result.a < real(ALPHA_RANGE.x) || result.a >= real(ALPHA_RANGE.y))
     discard;
 #endif
 ```
@@ -114,7 +114,7 @@ approximation.
 
 ## Applying it to another Wii game
 
-Generic: the TEV semantics, the two programs, the alpha-compare and fog
+Generic: the TEV semantics, the fixed shading programs, the alpha-compare and fog
 conversions, and the classifier's folding rules. A game that uses NW4R g3d
 materials has the same material records.
 

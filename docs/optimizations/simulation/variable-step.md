@@ -19,7 +19,7 @@ the stock tick (`GameStep`, `runtime/include/game_step.h`):
   0x800401A8) measures the step on the host clock and calls
   `GameStep::Begin(s)`. It writes `s` into `smBaseUpdateRate`, so every g3d
   animation is continuous, and keeps the fps float at 30.
-- **Tick sites** (`runtime/src/tick_sites.inc`, 316 entries): guest loads
+- **Tick sites** (`runtime/src/tick_sites.inc`, ~600 entries): guest loads
   that feed an inline `x ± 1`, `x + k`, an ease `x += (goal − x) / d` or a
   decay `x *= f` are wrapped by the translator (`translation.tick_sites_path`
   in `recomp.yml`). Counters move by the whole ticks of the step; amounts,
@@ -37,8 +37,6 @@ the stock tick (`GameStep`, `runtime/include/game_step.h`):
   offset at the step's game time").
 - **Discrete versus continuous**: motion and visual amounts are continuous;
   timers, steps-in-state counts and periodic triggers stay on whole ticks.
-  The ones that may look lumpy at high frame rates are listed in
-  [variable-step.md](variable-step.md).
 
 `MH3_VARIABLE_STEP=0` restores fixed steps in development builds.
 
@@ -54,7 +52,7 @@ presented frame shows a new simulation state, and the game thread limiter
 The step affects more than motion. Input, for example: at the variable
 step before the input ports, holding the d-pad for 120 ticks produced
 1,517-1,628 repeats instead of 36, and the name-entry keyboard typed the
-key that opened it ([variable step](variable-step.md)).
+key that opened it.
 
 ## Example
 
@@ -88,7 +86,7 @@ step-dependent state: `MH3_STEP_PROBE` runs a step of 1.0 against two of
 0.5 from the same RAM and reports what differs, and the write-watch build
 finds the guest code that writes an address.
 
-Game-specific: the sites, which is most of the work. MH3 needed 316 tick
+Game-specific: the sites, which is most of the work. MH3 needed ~600 tick
 sites, 299 step counter sites and dozens of ports. Expect every system to
 have per-step amounts: physics, AI, camera, input repeats, UI animation,
 sound timers. Decide per site whether it is continuous or discrete, check

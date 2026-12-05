@@ -11,15 +11,14 @@ transforming them.
 
 ## What the port does instead
 
-Two native tests skip what produces no pixel; both are on by default
-(scene queue,
-renderer status):
+Two native tests skip what produces no pixel; both are on by default:
 
 - **Game thread** (`runtime/src/scene_cull.cpp`, C core
   `runtime/native/mh3_scene_cull.c`): after a plain scene model's pre-draw
   callback and before its draw (0x8004978C), each converted mesh's position
   box is tested under every view matrix a vertex of it can select, against
-  the four side planes of the current projection, viewport and scissor. If
+  the five frustum planes (the four side planes plus the `w >= 0` behind-camera
+  plane) of the current projection, viewport and scissor. If
   one plane rejects every box, the draw is skipped; the callback still ran
   and the model's pack stays demanded. Models with draw callbacks, models
   without a certified draw table and meshes that cannot be bounded are always
@@ -37,7 +36,7 @@ transforms; the scene cull adds each row's bounds to its matrix's box.
 On the Vita in Alatreon the two together skip 28-34% of scene models and
 10-11% of mesh draws. Render thread per packet, one run each: 26.4 → 24.5 ms
 without the material blocks, 24.4 → 23.9 ms with them; the game thread does
-not change measurably (renderer status).
+not change measurably.
 On the SGX, culling happens after vertex shading
 ([libgxm guide](libgxm-for-wii-ports.md#9-the-per-draw-budget)), so a draw
 that is skipped on the CPU also saves its vertex work.
@@ -51,7 +50,7 @@ int mh3_cull_boxes_outside(const mh3_cull_frustum *f, const float *const *matric
     if (!f || !matrices || !boxes || !count)
         return 0;
 
-    for (unsigned k = 0; k < 4; k++) {
+    for (unsigned k = 0; k < 5; k++) {
         unsigned i = 0;
 
         for (; i < count; i++) {

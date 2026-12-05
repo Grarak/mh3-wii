@@ -35,9 +35,10 @@ techniques carry over to other Wii games:
    ```
 
 2. Install `mh3-vita.vpk` with VitaShell.
-3. Copy the disc image to `ux0:/data/mh3-wii/`.
-   Name of the file doesn't matter, as long it has the correct file extension (iso, rvz)
-   Make sure your ROM file is not corrupted, and that you have enough storage space left after putting the ROM there.
+3. Copy the disc image to `ux0:/data/mh3-wii/`. The file name does not matter
+   as long as it has the correct extension (`.iso` or `.rvz`). Make sure the
+   image is not corrupted and that you have enough free storage space left
+   after copying it.
 
 The first start checks the image and writes about 7 MB of disc metadata to
 `ux0:/data/mh3-wii/disc/`; textures and models are converted while the game
@@ -59,7 +60,7 @@ Tested on arm64 Linux. Every target needs:
 
 - Python 3, CMake 3.25+, Ninja and Git;
 - the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) for the
-  translator, in `tools/dotnet/` or named by `DOTNET_BIN`;
+  translator (on `PATH`, in `tools/dotnet/`, or named by `DOTNET_BIN`);
 - [nodtool](https://github.com/encounter/nod/releases) to extract the disc
   for the translator (the commands below expect it in `tools/`).
 
@@ -68,7 +69,7 @@ The PS Vita and Linux builds also need **clang-21** with lld-21 and llvm-21
 with them as well, not with VitaSDK's gcc), and the PS Vita and arm32 builds
 need Docker.
 
-For the PS Vita: [VitaSDK](https://vitasdk.org) (`VITASDK`, default
+For the PS Vita: `make`, [VitaSDK](https://vitasdk.org) (`VITASDK`, default
 `/usr/local/vitasdk`) and **a copy of Sony's `psp2cgc.exe`** shader compiler
 from the official PS Vita SDK's host tools, which cannot be distributed here.
 Export its absolute path:
@@ -116,9 +117,9 @@ of the repository; `scripts/translate.sh` translates outside a build.
 
 ### 2. Build
 
-The Linux and web scripts print one line when they are done and write the
-compiler's output to `logs/` (`aurora-build.log`, `web-build.log`); read it
-when a script stops without that line.
+The Linux script streams compiler output and logs it to `logs/aurora-configure.log`
+and `logs/aurora-build.log`; the web script writes `logs/web-configure.log` and
+`logs/web-build.log` and prints one line when it finishes.
 
 PS Vita (`build/vita/mh3-vita.vpk`):
 
@@ -156,8 +157,8 @@ MH3_DEVELOPMENT=ON scripts/build-web.sh   # development: statistics and debug to
 scripts/serve-web.py build/web            # play it at http://localhost:8080/
 ```
 
-The site is six files in `build/web`: `index.html`, `mh3-web.js`,
-`isolation.js`, `MH3.js`, `MH3.wasm` and `MH3.data` (the launcher's font).
+The site is seven files in `build/web`: `index.html`, `mh3-web.js`,
+`isolation.js`, `quest-form.js`, `MH3.js`, `MH3.wasm` and `MH3.data` (the launcher's font).
 The first build also converts every shader to WGSL, which later builds take
 from `~/.cache/mh3-web-shader-bank`. A release page always opens the launcher; a
 development page also takes the command line from its address
@@ -168,7 +169,7 @@ development page also takes the command line from its address
 
 `scripts/serve-web.py build/web` serves the page at `http://localhost:8080/`;
 browsers run it only from `localhost` or over HTTPS. Any static HTTPS host
-works too (GitHub Pages: publish those six files): the page then adds the
+works too (GitHub Pages: publish those seven files): the page then adds the
 cross-origin isolation headers through a service worker and reloads once.
 Open it in Chrome or Edge 113 or newer (Firefox and Safari where WebGPU is
 turned on), choose your disc image and press Start. The page copies the

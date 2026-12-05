@@ -17,8 +17,7 @@ Wii audio runs in three layers:
 
 ## What the port does instead
 
-All three layers are native C, and there is no DSP
-([native audio](native-audio.md)):
+All three layers are native C, and there is no DSP:
 
 - **Sound engine** (`runtime/src/audio/sound_engine.cpp`,
   `sound_stream.cpp`): 109 entry points, decompiled and ported. Its objects,
@@ -55,15 +54,14 @@ mixer, run on a worker). The DSP command lists, the AXPB sync through guest
 memory and the guest callbacks cost the game thread time, and on the Vita
 the recording underflowed. Measured:
 
-- Mixing natively on core 0 instead of emulating the DSP: Vita desert
-  quest (10057/6) 14.4-14.9 → 20.3 fps with continuous audio; the mixer took
+- Mixing natively on core 0 instead of emulating the DSP: Vita Sandy Plains
+  quest (quest 10057, area 6) 14.4-14.9 → 20.3 fps with continuous audio; the mixer took
   18.5% of core 0 (commit "Mix AX voices natively on core 0 instead of
   emulating the DSP").
 - Dropping AX: game-thread audio on arm64 Linux 2.94 → 1.07 ms per second of
   play (commit "Drop AX: native voices driven by the sound engine and MIX").
 - One-copy disc reads and skipping settled MIX channels: the Vita's sound
-  frame median 33 → 4.5 ms/s in the Alatreon fight
-  ([native audio](native-audio.md)).
+  frame median 33 → 4.5 ms/s in the Alatreon fight.
 - Keeping channels settled when a setter repeats their value: the Vita's
   game-thread audio service in the Alatreon fight 42-49 → 26 ms/s (voice
   updates 7-9 → 1.7, the sound frame 34-40 → 23), about 0.3 ms per game frame

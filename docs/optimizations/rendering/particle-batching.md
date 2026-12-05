@@ -15,8 +15,7 @@ colour is a new TEV register write in the same stream.
 - **Native producers** (`runtime/native/mh3_effect_draw.c`,
   `runtime/src/native_effect_draw.cpp`): every strategy's traversal and
   quad leaves, the common material setup and texture animation, and the THP
-  movie draw, written into frame allocations
-  (effects port).
+  movie draw, written into frame allocations.
 - **Native simulation**: `Effect::Calc`, `ParticleManager::Calc`, the curve
   executors, the particle accessors and the draw order are ported; the
   variable step evaluates curves between ticks
@@ -93,8 +92,7 @@ simulation about 19%, the billboard draws about 14%). With the ports and
 batching, the Pi 5 game thread (Cortex-A9 build, Alatreon, moving, three
 alternating runs) went from 4.29-4.58 to 4.04-4.08 ms per frame, effects
 from 1.35 to 1.00 ms; on arm64 Linux 45-48% of material geometry submissions in
-effect-heavy phases join the draw before them
-(effects port). The Vita gain
+effect-heavy phases join the draw before them. The Vita gain
 was not measured separately.
 
 The draw-side changes, measured on the Vita in the village:
@@ -125,8 +123,7 @@ of the separate draws; its particles cover only 0.7 screens (`MH3_PROFILE=fill`)
 
 ## Example
 
-The merge condition, from
-effects port: the record joins
+The merge condition: the record joins
 the previous one when both are material geometry with the same draw,
 material, colour, lighting and texture snapshots, and the new vertices and
 indices follow the previous ones in the packet's arenas. Pre-transformed

@@ -3,7 +3,7 @@
 ## What the original does
 
 The frame body's `DrawScene` call (0x80049308) wraps the 3D scene in 2D
-layers (0x8004925C, layers 0-1, the scene, then 1-11) and the UI sprites.
+layers (0x8004925C, half-open ranges `[0, 1)` before the scene, then `[1, 11)` after it) and the UI sprites.
 Each layer runs the draw functions of its active entries; the field HUD is
 one of them (0x802E55C0: gauges, clock, map, items). Text such as the
 online notices goes through the game's debug font (`flfnt`): for every

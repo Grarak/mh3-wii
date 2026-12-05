@@ -20,14 +20,14 @@ The Vita build ships every program it can bind, compiled by Sony's
   enumerate every value of every field. The bank is that whole domain plus
   the fixed GLSL programs (texture copy and palette conversion, depth peek,
   scene feedback), translated to Cg by the runtime's own converter, and 8
-  hand-written utility programs: 4,222 vertex and 1,066 fragment stages in
+  hand-written utility programs: 4,222 vertex and 1,210 fragment stages in
   all (the skinned variants doubled the mesh vertex programs; the CHAIN
-  forms added 168 fragment programs).
+  and specialized MODULATE forms added the rest of the fragment programs).
 - `cmake/GxmShaderBank.cmake` builds a host generator that writes the Cg,
   compiles each stage with `psp2cgc` under Wine in Docker (cached by a hash
   of compiler, options and source), and packs the result: a zstd
   dictionary trained on the bank, then one zstd frame per program. The
-  5,288-stage bank is about 28 MB of GXP, embedded as 2.2 MB (the build's
+  5,432-stage bank is about 28.8 MiB of GXP, embedded as 2.27 MiB (the build's
   `shader_bank.json`). A program is decompressed the first time it is bound.
 - Release builds link no shader compiler; a miss stops the game.
   Development builds report a miss and fall back to the runtime compiler
@@ -66,11 +66,13 @@ combination:
 ```cpp
 for (unsigned model = 0; model < NativeShaderModelCount; ++model)
     for (unsigned textures = 0; textures <= NativeShaderMaxTextures; ++textures)
-        for (unsigned flags = 0; flags < 1024; ++flags) {
-            v.overlay = flags & 1;
-            v.alpha_test = flags & 2;
-            ...
-            const auto key = NativeShaderFragmentKeyOf(v);
+        for (unsigned chain = 0; chain < MH3_SHADE_CHAIN_FORM_COUNT; ++chain)
+            for (unsigned form = 0; form < NativeShaderFormCount; ++form)
+                for (unsigned flags = 0; flags < 2048; ++flags) {
+                    v.overlay = flags & 1;
+                    v.alpha_test = flags & 2;
+                    ...
+                    const auto key = NativeShaderFragmentKeyOf(v);
 ```
 
 ## Applying it to another Wii game
@@ -82,7 +84,7 @@ them.
 
 Requirement: Sony's `psp2cgc` (a Windows program from the official SDK),
 which this project cannot distribute. Without it the options are an own
-USSE emitter (the approach the azahar Vita port took) or the on-device
+USSE emitter (the approach the Azahar Vita port took) or the on-device
 compiler as a cache-backed fallback, which retail users would have to
 install.
 

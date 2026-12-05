@@ -53,8 +53,8 @@ On the Vita (`aurora-main/lib/gxm/device.cpp`,
   (`DisplayStep`, `runtime/src/frame_pacer.cpp`).
 - **Pacing** comes from the game thread limiter
   ([render thread](../threading/render-thread.md)) and the variable step
-  ([variable step](../simulation/variable-step.md)), not from the display (except on the
-  web, above).
+  ([variable step](../simulation/variable-step.md)), not from the display (on the
+  web, `requestAnimationFrame` paces presentation).
 
 ## Why
 

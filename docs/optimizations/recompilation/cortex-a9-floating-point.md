@@ -66,7 +66,7 @@ Measured on the game thread (commit messages and the header comment):
 `runtime/include/isa/ppc_isa_float.h`:
 
 ```cpp
-#if defined(MH3_EXACT_FMA) || !defined(__arm__) || defined(__ARM_FEATURE_FMA)
+#if defined(MH3_EXACT_FMA) || !(defined(__arm__) || defined(__wasm__)) || defined(__ARM_FEATURE_FMA)
 #define MH3_FUSED_MADD 1
 #endif
 
@@ -90,5 +90,5 @@ Game-specific: whether the two-rounding results matter. Collision, physics
 that accumulate over frames, and code that compares floats for equality
 are where a difference would show. Run the game with and without
 `MH3_EXACT_FMA`, compare the probes this project uses (port checks at a
-fixed step, frame dumps, the step probe), and play the cases that depend on
+fixed step, frame dumps, the [step probe](../simulation/variable-step.md)), and play the cases that depend on
 precise positions. MH3 showed no visible difference; another game may.

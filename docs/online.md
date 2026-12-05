@@ -6,12 +6,9 @@ reaches them with the MH3SP Riivolution patch (`MH3SP.xml`). This build
 applies the same patch and emulates the Wii network devices the game uses,
 so the City mode connects to MH3SP from the host build.
 
-**Testing rules.** Never interact with other players. Online,
-only open a private city and start quests; no public cities or gates beyond
-what the connection forces, no chat, no joins, no invites. Scripted input
-must go straight to a private city. If a flow cannot guarantee that, stop at
-the step before. A local MH3SP server (below) has no other players at all and
-is the default for testing.
+**Testing etiquette.** When testing builds or scripted flows, use a local MH3SP
+server (below) so you do not disrupt other players on community servers. On
+public servers, avoid automated scripts, unsolicited joins/invites, or cheats.
 
 ## What the game needs
 
@@ -136,8 +133,7 @@ TLS), the user agreements, a CAPCOM ID, server and gate, the Loc Lac movie,
 the gate, a private city, the Tavern's Quest Counter and the Departure Gate,
 and quests with several players (a Linux host and a Vita in one quest).
 Against the community server (`opn.mh3sp.com`) the same flow works with no
-overrides up to the gate list; a gate is shared with other players, so
-testing there stops (rules above).
+overrides up to the gate list (use a local MH3SP server for automated testing).
 
 ## The Vita
 
@@ -217,9 +213,9 @@ the same without the launcher.
 Against a local MH3SP server (recommended for testing):
 
 ```sh
-git clone https://github.com/sepalani/MH3SP && cd MH3SP
-# config.ini: IP = 127.0.0.1 for every server, LegacySSL = ON, LogToWindow = OFF
-python3 master_server.py -s &
+git clone https://github.com/sepalani/MH3SP
+# In MH3SP/config.ini: IP = 127.0.0.1 for every server, LegacySSL = ON, LogToWindow = OFF
+(cd MH3SP && python3 master_server.py -s) &
 python3 scripts/dev/online-local-nas.py &      # NAS and the availability check
 MH3_ONLINE_CA=MH3SP/cert/ca.der MH3_ONLINE_HOSTS='*.mh3sp.com=127.0.0.1' \
   MH3_ONLINE_PORTS=80=18080 MH3_TRACE=net build/linux-arm64-dev/MH3
@@ -232,7 +228,7 @@ MH3_ONLINE_CA=MH3SP/cert/ca.der MH3_ONLINE_HOSTS='*.mh3sp.com=127.0.0.1' \
 | `MH3_ONLINE_CA=PATH` | install this DER CA instead of the MH3SP one (the local server's `cert/ca.der`) |
 | `MH3_ONLINE_HOSTS=name=ip,...` | answer these host names (`*.domain` for a whole domain) without DNS |
 | `MH3_ONLINE_PORTS=from=to,...` | connect to `to` instead of port `from` (the NAS's port 80) |
-| `MH3_ONLINE_ADDRESSES=from=to,...` | reach IPv4 address `from` at `to`, and read packets from `to` as from `from` (a server that names its ZeroTier address, reached from a Vita on the LAN) |
+| `MH3_ONLINE_ADDRESSES=from=to,...` | reach IPv4 address `from` at `to`, and read packets from `to` as from `from` (e.g. a server that advertises a VPN/overlay address, reached from a Vita on the LAN) |
 | `MH3_ONLINE_NAME_TAG=TEXT` | put TEXT in front of the hunter's name on the lobby server (default `PV ` on the Vita, none elsewhere) |
 | `MH3_ONLINE_AUTO=id=,server=,gate=,city=,post=QUEST` or `...,join=N` | development builds: the autopilot takes a `--city` launch through the online screens into a quest (`runtime/src/net/online_auto.cpp`); `city=-1` stops in the gate (Loc Lac's streets), `movies=1` plays the movies it otherwise skips |
 | `MH3_TRACE=net` | development builds: log sockets, connects, lookups and TLS sessions |

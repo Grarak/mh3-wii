@@ -46,7 +46,13 @@ REGISTER_NATIVE_FUNCTION_AS(0x80048890, MH3_ClearDrawBuckets, "ClearDrawBuckets"
   [Cortex-A9 floating point](../recompilation/cortex-a9-floating-point.md) is such a case);
   many are bit-exact, such as the NEON matrix rows of PSMTXConcat on arm32.
 
-`runtime/src` holds about 2,800 registrations in 196 files. Groups and
+- Hot ports overlay naturally-aligned C++ structs of big-endian `Be<T>` fields
+  directly onto guest memory via `GuestAt<Struct>(address)`
+  (`runtime/include/guest_struct.h`), hoisting the guest-to-host base addition
+  once per struct/loop and enabling compact offset addressing and `LDRD`/`STRD`
+  on ARMv7-A while keeping `static_assert` size/offset checks.
+
+`runtime/src` holds about 2,880 registrations in 203 files. Groups and
 where they are described:
 
 | Group | Examples | Notes |
@@ -96,7 +102,7 @@ calls ([GX replacement](../rendering/gx-replacement.md)) and per-step amounts
 (0x80048890), which the task pass runs every frame:
 
 ```cpp
-constexpr uint32_t kBuckets = 0x80796D30, kBuffer = 0x8065B3A0;
+constexpr uint32_t kBuckets = 0x80796D30;
 constexpr uint32_t kBucketBytes = 0x4880;
 
 // The first 32 halfwords of each array are list heads: 0xFFFF is empty.

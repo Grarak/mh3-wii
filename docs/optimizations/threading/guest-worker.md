@@ -48,8 +48,8 @@ game thread, the split world pass saved 0.38 ms of logic but the draw lost
 The overlapped draw reads them on the draw thread's core either way, so the
 split now pays: Vita, Alatreon, three alternating runs each, the logic
 12.60 → 11.67 ms, logical 54.1 → 56.4 fps, displayed 52.4 → 54.0 fps. The Pi 5
-ran the village, Moga (1060), the sandship (14002), The Decisive Battle
-(2006) and Alatreon for 120 s each, splitting every frame of the field.
+ran the village, Moga Woods (quest 1060), the sandship (quest 14002), The
+Decisive Battle (quest 2006) and Alatreon for 120 s each, splitting every frame of the field.
 
 ## Example
 

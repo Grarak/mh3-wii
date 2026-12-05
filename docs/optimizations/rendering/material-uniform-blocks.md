@@ -42,9 +42,10 @@ fog) get the coefficients resolved on the CPU instead.
 - psp2shaderperf shows the picks free for one-texture MODULATE (11 cycles
   against 12) because the Cg compiler moves uniform-only arithmetic into the
   secondary program, which runs once per draw.
-- 10057/6 uses 11 material records (8.4 KiB), Alatreon 21; on arm64 Linux in
-  10057/6 the Animated block was reused for 98.5 of 187 draws per frame,
-  found equal for 22.0 and written for 66.8.
+- Quest 10057 (Sandy Plains, area 6) uses 11 material records (8.4 KiB),
+  Alatreon 21; on arm64 Linux in quest 10057 area 6 the Animated block was
+  reused for 98.5 of 187 draws per frame, found equal for 22.0 and written for
+  66.8.
 
 ## Example
 
@@ -56,7 +57,10 @@ real4 coefficient(int k) {
     Pick p = material.pick[k];
     real4 c = anim.palette[int(p.index.x)];
     real4 a = anim.palette[int(p.index.y)];
-    return material.coefficient[k] * real4(lerp(c.rgb, dot(c, p.color_mask).xxx, p.index.z), dot(a, p.alpha_mask));
+    real4 result;
+    result.rgb = material.coefficient[k].rgb * lerp(c.rgb, dot(c, p.color_mask).xxx, p.index.z);
+    result.a = material.coefficient[k].a * dot(a, p.alpha_mask);
+    return result;
 #else
     return material.coefficient[k];
 #endif

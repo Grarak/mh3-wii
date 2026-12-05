@@ -26,7 +26,7 @@ when set.
   are rejected; creation never truncates an existing file; recursive delete
   checks the whole tree before changing it and refuses open files.
 - It is a single-title file system: open checks use the one title's UID and
-  GID, not IOS's full security model (NAND bring-up).
+  GID, not IOS's full security model.
 
 ## Why
 

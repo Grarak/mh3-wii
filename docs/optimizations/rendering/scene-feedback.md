@@ -17,8 +17,7 @@ EFB peeks and pokes per frame, and three colour menus pick a colour with
 ## What the port does instead
 
 Every feedback pass draws into native GPU render targets
-(`runtime/native/mh3_scene_feedback.c`, `runtime/src/native_scene_feedback.cpp`;
-scene feedback):
+(`runtime/native/mh3_scene_feedback.c`, `runtime/src/native_scene_feedback.cpp`):
 
 - A guest texture address that a copy wrote names a GPU producer identity
   and revision, not RAM bytes. Captures and the bright pass draw into fresh
@@ -33,7 +32,7 @@ scene feedback):
 - The colour menus sample the original texture bytes and sprite geometry on
   the CPU instead of peeking the EFB.
 - Targets are pooled and reused after their last reference and GPU
-  retirement (target reuse).
+  retirement.
 - The glare no longer draws its capture back onto the frame: the original
   did that because its bright pass used the EFB as scratch space, which the
   native bright pass does not.
@@ -56,7 +55,7 @@ scene feedback):
 
 ## Example
 
-From the entry-point table of scene feedback:
+Key native entry points:
 
 | Address | Native behaviour |
 | --- | --- |

@@ -38,7 +38,7 @@ audio and input hardware.
   too slowly.
 - **SDK fixes by link wrap** (`runtime/vita/`):
   - `fast_tls.c`: initialized newlib and pthread TLS lookups read the kernel
-    slot directly (TLS lookups);
+    slot directly ([TLS lookups](vita-tls-lookups.md));
   - `fast_clock.c`: `gettimeofday` and `clock_gettime` add the process time
     to a wall time taken once, instead of a system call;
   - `pthread_embedded.c`: caps the mutex semaphore count that VitaSDK's
@@ -64,7 +64,7 @@ audio and input hardware.
   guidance); NAND attributes live in a journal (exFAT has no extended
   attributes); logs go to the console's TTY. Large reads through stdio go
   unbuffered (`setvbuf(file, nullptr, _IONBF, 0)`): through newlib's stream
-  buffer a 1.5 MiB `fread` took 5.6-6.6 s on the devkit, and the audio
+  buffer a 1.5 MiB `fread` took 5.6-6.6 s on the Vita, and the audio
   streams' extracted copies read in 34 ms instead of 15 ms a request
   ([asset conversion](../assets/load-time-asset-conversion.md)).
 - **Input**: `sceCtrl` mapped to the Classic Controller

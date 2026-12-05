@@ -1,4 +1,4 @@
-# Wiicompiled Static Recompiler
+# WiiCompiled Static Recompiler
 
 The translator parses GameCube/Wii DOL files, decodes PowerPC instructions, lifts them through
 IR/SSA and type inference, and emits C++ that is compiled into a native executable together with
@@ -38,13 +38,13 @@ This game's manifest is `recomp.yml` at the repository root. The tests translate
 | --- | --- |
 | .NET 8 SDK | Builds and runs the translator. |
 | CMake ≥ 3.16 and Ninja | Configures and drives the native build. |
-| Clang / LLVM | The shipped build uses LLVM-MinGW targeting `x86-64-v3`. MSVC is not the tested path. |
+| Clang / LLVM | MH3 builds use Clang 21 + LLD on Linux, Vita, and Emscripten (upstream WiiCompiled targeted LLVM-MinGW on Windows; MSVC is untested). |
 
 Build the CLI once and invoke the assembly directly:
 
-```powershell
-dotnet build translator/src/Translator.Cli/Translator.Cli.csproj -c Release
-$translator = 'translator/src/Translator.Cli/bin/Release/net8.0/Translator.Cli.dll'
+```sh
+dotnet build toolchain/translator/src/Translator.Cli/Translator.Cli.csproj -c Release
+translator=toolchain/translator/src/Translator.Cli/bin/Release/net8.0/Translator.Cli.dll
 ```
 
 ## Manifest essentials
@@ -67,12 +67,12 @@ Relative paths resolve from `workspace_root`, which itself resolves from the man
 -  `generate-data-init --project path`
 -  `emit-base-manifest --project path`
 -  `emit-build-shards --project path`
--  `translate-mod --project path [--profile name] ...` - static Kamek/Pulsar module translation
+-  `translate-mod --project path [--profile name] ...` - static Kamek/Pulsar module translation (inherited from WiiCompiled; unused by MH3)
 
 Any command prints its own option list with `--help`.
 
 ## Test
 
-```powershell
-dotnet test translator/Translator.sln -c Release
+```sh
+dotnet test toolchain/translator/Translator.sln -c Release
 ```
