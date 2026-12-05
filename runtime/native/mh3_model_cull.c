@@ -16,13 +16,15 @@ int mh3_cull_frustum_make(const float p[16], const float lo[2], const float hi[2
         if (!finite(lo[i]) || !finite(hi[i]) || !(lo[i] < hi[i]))
             return 0;
     /* Row r of P gives clip coordinate r. x >= lo*w: P0 - lo*P3 >= 0;
-     * x <= hi*w: hi*P3 - P0 >= 0; the same for y with P1. */
+     * x <= hi*w: hi*P3 - P0 >= 0; the same for y with P1; w >= 0: P3 >= 0. */
     for (unsigned axis = 0; axis < 2; axis++)
         for (unsigned c = 0; c < 4; c++) {
             const float a = p[axis * 4 + c], w = p[12 + c];
             out->plane[axis * 2][c] = a - lo[axis] * w;
             out->plane[axis * 2 + 1][c] = hi[axis] * w - a;
         }
+    for (unsigned c = 0; c < 4; c++)
+        out->plane[4][c] = p[12 + c];
     return 1;
 }
 
@@ -67,7 +69,7 @@ int mh3_cull_boxes_outside(const mh3_cull_frustum *f, const float *const *matric
     if (!f || !matrices || !boxes || !count)
         return 0;
 
-    for (unsigned k = 0; k < 4; k++) {
+    for (unsigned k = 0; k < 5; k++) {
         unsigned i = 0;
 
         for (; i < count; i++) {

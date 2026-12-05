@@ -23,9 +23,12 @@ typedef struct {
     float min[3], max[3];
 } mh3_cull_box;
 
-/* View-space half spaces: inside where p[0]x + p[1]y + p[2]z + p[3] >= 0. */
+/* View-space half spaces: inside where p[0]x + p[1]y + p[2]z + p[3] >= 0.
+ * Planes 0..3 are the four side planes (x/y); plane 4 is w >= 0 (in front of
+ * the camera, so wide boxes completely behind the camera cannot pass all four
+ * side planes by straddling x = 0 and y = 0). */
 typedef struct {
-    float plane[4][4];
+    float plane[5][4];
 } mh3_cull_frustum;
 
 /* The planes of lo[i] <= ndc[i] <= hi[i] (i = x, y; Wii orientation) for the

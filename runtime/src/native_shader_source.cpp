@@ -1367,7 +1367,7 @@ real4 main(real4 v_color0 : COLOR0, float2 v_uv0 : TEXCOORD0, float2 v_uv1 : TEX
     result.ba *= v.ba;
 #endif
 #if ALPHA_TEST
-    if (result.a < ALPHA_RANGE.x || result.a >= ALPHA_RANGE.y)
+    if (result.a < real(ALPHA_RANGE.x) || result.a >= real(ALPHA_RANGE.y))
         discard;
 #endif
 #if FOG && !(MODULATE && PURE_MODULATE)
@@ -1456,7 +1456,7 @@ real4 main(real4 v_color0 : COLOR0, float2 v_uv0 : TEXCOORD0, float2 v_uv1 : TEX
 #endif
     real4 result = real4(x, saturate(a * (v.a * real(shade.alpha_factor.x) + real(shade.alpha_factor.y))));
 #if ALPHA_TEST
-    if (result.a < shade.alpha_range.x || result.a >= shade.alpha_range.y)
+    if (result.a < real(shade.alpha_range.x) || result.a >= real(shade.alpha_range.y))
         discard;
 #endif
 #if FOG
