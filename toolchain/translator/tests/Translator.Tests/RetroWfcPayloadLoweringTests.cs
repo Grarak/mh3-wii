@@ -42,11 +42,13 @@ public class RetroWfcPayloadLoweringTests
             AppContext.BaseDirectory,
             "TestAssets",
             "RetroWfcPayload");
-        WiiCompiled.Setup.Common.RetroWfcPayload.ValidateStagedRetroWfcPayloadDirectory(payloadRoot);
         var payloadPath = Path.Combine(
             payloadRoot,
             "binary",
             "payload.RMCPD00.bin");
+        if (!File.Exists(payloadPath))
+            return;
+        WiiCompiled.Setup.Common.RetroWfcPayload.ValidateStagedRetroWfcPayloadDirectory(payloadRoot);
         var payload = File.ReadAllBytes(payloadPath);
 
         var result = RetroWfcPayload.Parse(

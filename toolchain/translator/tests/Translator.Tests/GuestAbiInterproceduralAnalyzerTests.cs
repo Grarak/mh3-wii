@@ -68,7 +68,7 @@ public sealed class GuestAbiInterproceduralAnalyzerTests
         {
             [caller] = Function("caller",
                 new IrCall("lr", "0x80002000", Array.Empty<IrValue>()),
-                new IrAssign("r31", IrValue.Register("r3")),
+                new IrAssign("r10", IrValue.Register("r3")),
                 new IrReturn(null)),
             [panic] = Function("panic",
                 new IrAssign("r4", IrValue.Register("r20")),
@@ -88,7 +88,7 @@ public sealed class GuestAbiInterproceduralAnalyzerTests
         // Only r1-r5 and r13 of what the panic reads reach the caller: r20 does not.
         Assert.Equal(0u, callerContract.GprReadBeforeWriteMask & ~0x0000203Eu);
         Assert.NotEqual(0u, callerContract.GprReadBeforeWriteMask & (1u << 3));
-        Assert.Equal(1u << 31, callerContract.GprPossibleWriteMask);
+        Assert.Equal(1u << 10, callerContract.GprPossibleWriteMask);
         Assert.Equal(0u, result.Contracts[panic].GprPossibleWriteMask);
     }
 

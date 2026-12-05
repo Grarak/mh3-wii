@@ -7,7 +7,7 @@ public sealed class ProductionTranslationPolicyTests
     {
         var repositoryRoot = ProjectPathsForTests.FindRepositoryRoot();
         var productionProject = File.ReadAllText(
-            Path.Combine(repositoryRoot, "projects", "mkwii", "recomp.yml"));
+            Path.Combine(repositoryRoot, "recomp.yml"));
         Assert.Contains("allow_unsupported_instructions: false", productionProject, StringComparison.Ordinal);
         Assert.DoesNotContain("allow_unsupported_instructions: true", productionProject, StringComparison.Ordinal);
     }

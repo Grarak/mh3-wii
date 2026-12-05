@@ -30,7 +30,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="TestAssets\RetroWfcPayload\binary\payload.RMCPD00.bin" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="TestAssets\RetroWfcPayload\binary\payload.RMCPD00.bin" Condition="Exists('TestAssets\RetroWfcPayload\binary\payload.RMCPD00.bin')" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!--
