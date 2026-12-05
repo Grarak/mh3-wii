@@ -86,6 +86,13 @@ void InitializeVitaPlatform(int& argc, char**& argv) {
         if (launchOption || value == "-livearea_off" || value == "-nonsuspendable" || value == "-usecdlg")
             continue;
 
+        if (const size_t eq = value.find('='); eq != std::string_view::npos && value.starts_with("MH3_")) {
+            const std::string key(value.substr(0, eq));
+            const std::string val(value.substr(eq + 1));
+            setenv(key.c_str(), val.c_str(), 1);
+            continue;
+        }
+
         arguments.push_back(argv[i]);
     }
 
