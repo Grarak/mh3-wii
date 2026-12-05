@@ -1,9 +1,11 @@
 // Reads and writes of guest structure fields, for the C reconstructions.
 #pragma once
 
+#include "guest_flat_memory.h"
 #include "memory.h"
 
 #include <cstdint>
+#include <cstring>
 
 namespace GuestFields {
 
@@ -49,8 +51,12 @@ inline void WF(uint32_t a, float v) {
 
 // A VEC3 by its words.
 inline void Copy3(uint32_t to, uint32_t from) {
+#ifndef MH3_WRITE_WATCH
+    std::memcpy(GuestFlat::HostCached(to), GuestFlat::HostCached(from), 12);
+#else
     for (uint32_t k = 0; k < 12; k += 4)
         W32(to + k, R32(from + k));
+#endif
 }
 
 } // namespace GuestFields

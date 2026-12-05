@@ -24,6 +24,7 @@
 #include "abi_bridge.h"
 #include "fatal.h"
 #include "guest_call.h"
+#include "guest_struct.h"
 #include "memory.h"
 #include "port_check.h"
 #include "ppc_runtime.h"
@@ -80,8 +81,9 @@ struct HostKeyOutputs {
 template <class Out>
 void SearchKeys(int32_t frame, double time, uint32_t keys, uint32_t stride, int32_t lo, int32_t hi, uint32_t r2, Out& out) {
     FoldPointer(keys);
+    const uint8_t* keysHost = GuestFlat::HostCached(keys);
     auto key = [&](int32_t i) {
-        return int32_t(MemoryInline::FlatRead16(keys + uint32_t(i) * stride));
+        return int32_t(uint16_t(*reinterpret_cast<const Be<uint16_t>*>(keysHost + uint32_t(i) * stride)));
     };
 
     // float(frame) through the lfd of 0x43300000:frame^0x80000000 less the
@@ -89,14 +91,13 @@ void SearchKeys(int32_t frame, double time, uint32_t keys, uint32_t stride, int3
     uint64_t magic = uint64_t(0x43300000u) << 32 | (uint32_t(frame) ^ 0x80000000u);
     double biased;
     std::memcpy(&biased, &magic, 8);
-    const uint64_t biasBits = uint64_t(MemoryInline::FlatRead32(r2 - 0x7AD8)) << 32 | MemoryInline::FlatRead32(r2 - 0x7AD8 + 4);
+    const auto* biasWords = &GuestAt<Be<uint32_t>>(r2 - 0x7AD8);
+    const uint64_t biasBits = uint64_t(uint32_t(biasWords[0])) << 32 | uint32_t(biasWords[1]);
     double bias;
     std::memcpy(&bias, &biasBits, 8);
     const double frameF = double(float(biased - bias));
     const float distance = std::fabs(float(frameF - time));
-    const uint32_t epsilonBits = MemoryInline::FlatRead32(r2 - 0x7AB4);
-    float epsilon;
-    std::memcpy(&epsilon, &epsilonBits, 4);
+    const float epsilon = GuestAt<Be<float>>(r2 - 0x7AB4);
     const uint8_t onTime = double(distance) < double(epsilon);
 
     int32_t mid = (lo + hi) / 2;
@@ -362,6 +363,27 @@ uint32_t CvtToUnsigned(double v) {
     return PPC_FprLowWordInline(PPC_Fctiwz(v - 2147483648.0)) + 0x80000000u;
 }
 
+struct ResAnimCurveHeader {
+    Be<uint8_t> magic;           // +0x00
+    Pad<0x02> pad01;
+    Be<uint8_t> channelMask;     // +0x03
+    Be<uint8_t> flags;           // +0x04
+    Be<uint8_t> loopCount;       // +0x05
+    Be<uint16_t> randomSalt;     // +0x06
+    Be<uint16_t> frames;         // +0x08
+    Pad<0x02> pad0A;
+    Be<uint32_t> keyTableSize;   // +0x0C
+    Be<uint32_t> randomTableSize; // +0x10
+    Be<uint32_t> poolTableSize;  // +0x14
+    Pad<0x08> pad18;
+};
+static_assert(sizeof(ResAnimCurveHeader) == 0x20);
+static_assert(offsetof(ResAnimCurveHeader, flags) == 0x04);
+static_assert(offsetof(ResAnimCurveHeader, frames) == 0x08);
+static_assert(offsetof(ResAnimCurveHeader, keyTableSize) == 0x0C);
+static_assert(offsetof(ResAnimCurveHeader, randomTableSize) == 0x10);
+static_assert(offsetof(ResAnimCurveHeader, poolTableSize) == 0x14);
+
 struct Tables {
     uint32_t header, keys, random, pool, names;
 };
@@ -369,12 +391,13 @@ struct Tables {
 // 0x8009F290: the track's tables.
 Tables ResolveTables(uint32_t track) {
     FoldPointer(track);
+    const auto& hdr = GuestAt<ResAnimCurveHeader>(track);
     Tables t;
     t.header = track;
     t.keys = track + 0x20;
-    t.random = t.keys + MemoryInline::FlatRead32(track + 0xC);
-    t.pool = t.random + MemoryInline::FlatRead32(track + 0x10);
-    t.names = t.pool + MemoryInline::FlatRead32(track + 0x14);
+    t.random = t.keys + uint32_t(hdr.keyTableSize);
+    t.pool = t.random + uint32_t(hdr.randomTableSize);
+    t.names = t.pool + uint32_t(hdr.poolTableSize);
     return t;
 }
 
@@ -388,16 +411,17 @@ struct TickFrame {
 // of `life`, as a whole frame, a float frame and the loop it is in.
 TickFrame TickToFrame(uint32_t life, uint32_t header, uint32_t tick) {
     FoldPointer(header);
+    const auto& hdr = GuestAt<ResAnimCurveHeader>(header);
     TickFrame r{0, 0.0f, 0};
-    const uint32_t frames = MemoryInline::FlatRead16(header + 8);
+    const uint32_t frames = hdr.frames;
 
     if (frames <= 1) {
         r.loop = tick;
         return r;
     }
 
-    const uint32_t flags = MemoryInline::FlatRead8(header + 4);
-    const uint32_t loops = MemoryInline::FlatRead8(header + 5);
+    const uint32_t flags = hdr.flags;
+    const uint32_t loops = hdr.loopCount;
     const uint32_t last = frames - 1;
 
     if ((flags & 0x20) == 0 && loops <= 1) {
@@ -944,7 +968,8 @@ TextureTick TextureTickToFrame(uint32_t life, uint32_t header, uint32_t tick) {
 // keys lo..hi (`stride` bytes each, the u16 frame first); on a key's own frame
 // the earlier key when `before` is set.
 int32_t TextureKeySearch(uint32_t frame, uint32_t keys, uint32_t stride, int32_t lo, int32_t hi, bool before) {
-    auto key = [&](int32_t i) { return int32_t(MemoryInline::FlatRead16(keys + uint32_t(i) * stride)); };
+    const uint8_t* keysHost = GuestFlat::HostCached(keys);
+    auto key = [&](int32_t i) { return int32_t(uint16_t(*reinterpret_cast<const Be<uint16_t>*>(keysHost + uint32_t(i) * stride))); };
     const int32_t f = int32_t(frame);
 
     if (f < key(lo) || (f == key(lo) && before))

@@ -47,43 +47,71 @@
 namespace {
 
 constexpr uint32_t kGroups = 0x806C1520; // 10 of 0x3C bytes
-constexpr uint32_t kGroupBytes = 0x3C;
 constexpr unsigned kGroupCount = 10;
 constexpr uint32_t kClassTables = 0x805E9928; // u32 per class: its table
-constexpr uint32_t kEntryBytes = 0x44;
 constexpr unsigned kEntryCount = 128;
-constexpr uint32_t kEnemyKind = 3;          // the enemies' move work kind
-constexpr uint32_t kEnemyBytes = 0xB18;
+constexpr uint32_t kEnemyKind = 3; // the enemies' move work kind
 
-enum : uint32_t { // group
-    kGroupClass = 0x00,
-    kGroupId = 0x01,
-    kGroupSet = 0x02,
-    kGroupHeld = 0x0D,
-    kGroupRelated = 0x0E,
-    kGroupLink = 0x14,
-    kGroupState = 0x16,
-    kGroupFamily = 0x17,
+struct CreatureGroup {
+    Be<uint8_t> groupClass; // +0x00
+    Be<uint8_t> id;         // +0x01
+    Be<uint8_t> set;        // +0x02
+    Pad<0x0A> pad03;
+    Be<uint8_t> held;       // +0x0D
+    Be<uint8_t> related;    // +0x0E
+    Pad<0x05> pad0F;
+    Be<uint8_t> link;       // +0x14
+    Pad<0x01> pad15;
+    Be<uint8_t> state;      // +0x16
+    Be<uint8_t> family;     // +0x17
+    Pad<0x24> pad18;
 };
+static_assert(sizeof(CreatureGroup) == 0x3C);
+static_assert(offsetof(CreatureGroup, held) == 0x0D);
+static_assert(offsetof(CreatureGroup, related) == 0x0E);
+static_assert(offsetof(CreatureGroup, link) == 0x14);
+static_assert(offsetof(CreatureGroup, state) == 0x16);
+static_assert(offsetof(CreatureGroup, family) == 0x17);
 
-enum : uint32_t { // entry
-    kEntrySet = 0x00,
-    kEntryKind = 0x02,
-    kEntryVariant = 0x03,
-    kEntryGone = 0x08,
-    kEntryId = 0x09,
-    kEntryArea = 0x0A,
+struct CreatureEntry {
+    Be<uint8_t> set;     // +0x00
+    Pad<0x01> pad01;
+    Be<uint8_t> kind;    // +0x02
+    Be<uint8_t> variant; // +0x03
+    Pad<0x04> pad04;
+    Be<uint8_t> gone;    // +0x08
+    Be<uint8_t> id;      // +0x09
+    Be<uint8_t> area;    // +0x0A
+    Pad<0x39> pad0B;
 };
+static_assert(sizeof(CreatureEntry) == 0x44);
+static_assert(offsetof(CreatureEntry, kind) == 0x02);
+static_assert(offsetof(CreatureEntry, variant) == 0x03);
+static_assert(offsetof(CreatureEntry, gone) == 0x08);
+static_assert(offsetof(CreatureEntry, id) == 0x09);
+static_assert(offsetof(CreatureEntry, area) == 0x0A);
 
-enum : uint32_t { // enemy
-    kEnemySet = 0x000,
-    kEnemyKindByte = 0x003,
-    kEnemyLife = 0x004,
-    kEnemyVariant = 0x00A,
-    kEnemyMode = 0x1E5,
-    kEnemyId = 0x46C,
-    kEnemyNumber = 0x46D,
+struct CreatureEnemy {
+    Be<uint8_t> set;     // +0x000
+    Pad<0x002> pad001;
+    Be<uint8_t> kind;    // +0x003
+    Be<uint8_t> life;    // +0x004
+    Pad<0x005> pad005;
+    Be<uint8_t> variant; // +0x00A
+    Pad<0x1DA> pad00B;
+    Be<uint8_t> mode;    // +0x1E5
+    Pad<0x286> pad1E6;
+    Be<uint8_t> id;      // +0x46C
+    Be<uint8_t> number;  // +0x46D
+    Pad<0x6AA> pad46E;
 };
+static_assert(sizeof(CreatureEnemy) == 0xB18);
+static_assert(offsetof(CreatureEnemy, kind) == 0x003);
+static_assert(offsetof(CreatureEnemy, life) == 0x004);
+static_assert(offsetof(CreatureEnemy, variant) == 0x00A);
+static_assert(offsetof(CreatureEnemy, mode) == 0x1E5);
+static_assert(offsetof(CreatureEnemy, id) == 0x46C);
+static_assert(offsetof(CreatureEnemy, number) == 0x46D);
 
 uint8_t KindClass(uint8_t kind, uint8_t variant) {
     switch (kind) {
@@ -114,136 +142,150 @@ uint8_t KindClass(uint8_t kind, uint8_t variant) {
     }
 }
 
-uint32_t FindGroup(uint8_t groupClass, uint8_t id) {
-    for (unsigned i = 0; i < kGroupCount; ++i) {
-        const uint32_t group = kGroups + i * kGroupBytes;
+CreatureGroup* FindGroupPtr(uint8_t groupClass, uint8_t id) {
+    auto* groups = &GuestAt<CreatureGroup>(kGroups);
 
-        if (Memory::Read8(group + kGroupClass) == groupClass && Memory::Read8(group + kGroupId) == id)
-            return group;
+    for (unsigned i = 0; i < kGroupCount; ++i) {
+        if (groups[i].groupClass == groupClass && groups[i].id == id)
+            return &groups[i];
     }
 
-    return 0;
+    return nullptr;
 }
 
-uint8_t ClassFlags(uint32_t group) {
-    return Memory::Read8(Memory::Read32(kClassTables + 4 * Memory::Read8(group + kGroupClass)));
+uint32_t FindGroup(uint8_t groupClass, uint8_t id) {
+    CreatureGroup* group = FindGroupPtr(groupClass, id);
+    return group ? GuestAddressOf(group) : 0;
+}
+
+uint8_t ClassFlags(const CreatureGroup& group) {
+    const auto* tables = &GuestAt<Be<uint32_t>>(kClassTables);
+    return GuestAt<Be<uint8_t>>(tables[group.groupClass]);
 }
 
 // The entry is live and of the group's class.
-bool Live(uint32_t entry) {
-    return Memory::Read8(entry + kEntrySet) != 0 && Memory::Read8(entry + kEntryGone) == 0;
+bool Live(const CreatureEntry& entry) {
+    return entry.set != 0 && entry.gone == 0;
 }
 
-uint8_t EntryClass(uint32_t entry) {
-    return KindClass(Memory::Read8(entry + kEntryKind), Memory::Read8(entry + kEntryVariant));
+uint8_t EntryClass(const CreatureEntry& entry) {
+    return KindClass(entry.kind, entry.variant);
 }
 
-bool Holds(uint32_t group, uint32_t entry) {
-    if (!Live(entry) || Memory::Read8(group + kGroupClass) != EntryClass(entry))
+bool Holds(const CreatureGroup& group, const CreatureEntry& entry) {
+    if (!Live(entry) || group.groupClass != EntryClass(entry))
         return false;
 
-    const uint8_t id = Memory::Read8(entry + kEntryId);
-    return id != 0xFF && id == Memory::Read8(group + kGroupId);
+    const uint8_t id = entry.id;
+    return id != 0xFF && id == group.id;
 }
 
 // The group's class and id are these, or its group of them shares its
 // family, or (with the class flag 8) its link.
-bool RelatedTo(uint32_t group, uint8_t memberClass, uint8_t id) {
-    const uint8_t groupClass = Memory::Read8(group + kGroupClass);
+bool RelatedTo(const CreatureGroup& group, uint8_t memberClass, uint8_t id) {
+    const uint8_t groupClass = group.groupClass;
 
-    if (groupClass == memberClass && id == Memory::Read8(group + kGroupId) && id != 0xFF)
+    if (groupClass == memberClass && id == group.id && id != 0xFF)
         return true;
 
-    const uint32_t other = FindGroup(groupClass, id);
+    const CreatureGroup* other = FindGroupPtr(groupClass, id);
 
     if (!other)
         return false;
 
-    const uint8_t family = Memory::Read8(group + kGroupFamily), otherFamily = Memory::Read8(other + kGroupFamily);
+    const uint8_t family = group.family, otherFamily = other->family;
 
     if (family == otherFamily && family != 0xFF && otherFamily != 0xFF)
         return true;
 
-    return (ClassFlags(group) & 8) && Memory::Read8(group + kGroupLink) == Memory::Read8(other + kGroupLink);
+    return (ClassFlags(group) & 8) && group.link == other->link;
 }
 
-bool Related(uint32_t group, uint32_t entry) {
-    return Live(entry) && RelatedTo(group, EntryClass(entry), Memory::Read8(entry + kEntryId));
+bool Related(const CreatureGroup& group, const CreatureEntry& entry) {
+    return Live(entry) && RelatedTo(group, EntryClass(entry), entry.id);
 }
 
 // The enemy is alive (em_work_die_ck, 0x8012D068) and not in mode 11 or 12.
-bool EnemyActive(uint32_t enemy) {
-    if (!Memory::Read8(enemy + kEnemySet) || Memory::Read8(enemy + kEnemyLife) >= 2)
+bool EnemyActive(const CreatureEnemy& enemy) {
+    if (!enemy.set || enemy.life >= 2)
         return false;
 
-    const uint8_t mode = Memory::Read8(enemy + kEnemyMode);
+    const uint8_t mode = enemy.mode;
     return mode != 11 && mode != 12;
 }
 
-uint8_t EnemyClass(uint32_t enemy) {
-    return KindClass(Memory::Read8(enemy + kEnemyKindByte), Memory::Read8(enemy + kEnemyVariant));
+uint8_t EnemyClass(const CreatureEnemy& enemy) {
+    return KindClass(enemy.kind, enemy.variant);
 }
 
-bool EnemyHolds(uint32_t group, uint32_t enemy) {
-    if (!EnemyActive(enemy) || Memory::Read8(group + kGroupClass) != EnemyClass(enemy))
+bool EnemyHolds(const CreatureGroup& group, const CreatureEnemy& enemy) {
+    if (!EnemyActive(enemy) || group.groupClass != EnemyClass(enemy))
         return false;
 
-    const uint8_t id = Memory::Read8(enemy + kEnemyId);
-    return id != 0xFF && id == Memory::Read8(group + kGroupId);
+    const uint8_t id = enemy.id;
+    return id != 0xFF && id == group.id;
 }
 
-bool EnemyRelated(uint32_t group, uint32_t enemy) {
-    return EnemyActive(enemy) && RelatedTo(group, EnemyClass(enemy), Memory::Read8(enemy + kEnemyId));
+bool EnemyRelated(const CreatureGroup& group, const CreatureEnemy& enemy) {
+    return EnemyActive(enemy) && RelatedTo(group, EnemyClass(enemy), enemy.id);
 }
 
 // get_move_work_adrs and get_move_work_max (0x800CFAF4, 0x800CFB34) of the
 // enemies.
 uint32_t Enemies() {
     const uint32_t table = Globals::System().moveWorks;
-    return table ? Memory::Read32(table + 0x10 + 4 * kEnemyKind) : 0;
+    return table ? uint32_t(GuestAt<Be<uint32_t>>(table + 0x10 + 4 * kEnemyKind)) : 0;
 }
 
 int32_t EnemyCount() {
     const uint32_t table = Globals::System().moveWorks;
-    return table ? Memory::Read16(table + 2 * kEnemyKind) : 0;
+    return table ? int32_t(uint16_t(GuestAt<Be<uint16_t>>(table + 2 * kEnemyKind))) : 0;
 }
 
-uint32_t Entry(unsigned i) {
-    return Globals::kSummons + i * kEntryBytes;
-}
-
-void Count(uint32_t group) {
+void Count(uint32_t groupAddr) {
+    auto& group = GuestAt<CreatureGroup>(groupAddr);
     uint8_t held = 0;
-    uint32_t enemy = Enemies();
+    const uint32_t enemyAddr = Enemies();
     const int32_t count = EnemyCount();
 
     // The original's index is a byte.
-    for (uint32_t i = 0; int32_t(i & 0xFF) < count; ++i, enemy += kEnemyBytes)
-        held += EnemyHolds(group, enemy);
+    if (enemyAddr) {
+        const auto* enemies = &GuestAt<CreatureEnemy>(enemyAddr);
+
+        for (uint32_t i = 0; int32_t(i & 0xFF) < count; ++i)
+            held += EnemyHolds(group, enemies[i]);
+    }
+
+    const auto* entries = &GuestAt<CreatureEntry>(Globals::kSummons);
 
     for (unsigned i = 0; i < kEntryCount; ++i)
-        held += Holds(group, Entry(i));
+        held += Holds(group, entries[i]);
 
-    Memory::Write8(group + kGroupHeld, held);
+    group.held = held;
 }
 
-bool Away(uint32_t group) {
-    if (!Memory::Read8(group + kGroupSet))
+bool Away(uint32_t groupAddr) {
+    const auto& group = GuestAt<CreatureGroup>(groupAddr);
+
+    if (!group.set)
         return false;
 
-    uint32_t enemy = Enemies();
+    const uint32_t enemyAddr = Enemies();
 
-    for (int32_t i = 0, count = EnemyCount(); i < count; ++i, enemy += kEnemyBytes) {
-        if (EnemyRelated(group, enemy))
-            return false;
+    if (enemyAddr) {
+        const auto* enemies = &GuestAt<CreatureEnemy>(enemyAddr);
+
+        for (int32_t i = 0, count = EnemyCount(); i < count; ++i) {
+            if (EnemyRelated(group, enemies[i]))
+                return false;
+        }
     }
 
     const uint8_t area = Globals::AreaNo();
+    const auto* entries = &GuestAt<CreatureEntry>(Globals::kSummons);
 
     for (unsigned i = 0; i < kEntryCount; ++i) {
-        const uint32_t entry = Entry(i);
-
-        if (Related(group, entry) && Memory::Read8(entry + kEntryArea) == area)
+        if (Related(group, entries[i]) && entries[i].area == area)
             return true;
     }
 
@@ -254,12 +296,12 @@ bool Away(uint32_t group) {
 // member's id is done: the original walks the groups after this one but
 // numbers them from the member's index `from`, so it reads past the list at
 // the last groups.
-void MarkLater(uint8_t (&done)[kGroupCount], uint32_t group, unsigned from, uint8_t id, bool sameClass) {
-    const uint8_t groupClass = Memory::Read8(group + kGroupClass);
-    uint32_t other = group + kGroupBytes;
+void MarkLater(uint8_t (&done)[kGroupCount], const CreatureGroup& group, unsigned from, uint8_t id, bool sameClass) {
+    const uint8_t groupClass = group.groupClass;
+    const CreatureGroup* other = &group + 1;
 
-    for (unsigned i = from + 1; i < kGroupCount; ++i, other += kGroupBytes) {
-        if ((Memory::Read8(other + kGroupClass) == groupClass) == sameClass && Memory::Read8(other + kGroupId) == id) {
+    for (unsigned i = from + 1; i < kGroupCount; ++i, ++other) {
+        if ((other->groupClass == groupClass) == sameClass && other->id == id) {
             done[i] = 1;
             return;
         }
@@ -270,21 +312,25 @@ void Match(CpuContext* cpu) {
     GuestFrame frame(cpu, 0xD0);
     GuestCall game{cpu};
     const uint32_t members = frame[0x18]; // the related enemies, for 0x803446BC
-    const uint32_t enemies = Enemies();
+    auto* memberOut = &GuestAt<Be<uint32_t>>(members);
+    const uint32_t enemyAddr = Enemies();
+    auto* enemies = enemyAddr ? &GuestAt<CreatureEnemy>(enemyAddr) : nullptr;
     const int32_t enemyCount = EnemyCount();
+    auto* groups = &GuestAt<CreatureGroup>(kGroups);
+    const auto* entries = &GuestAt<CreatureEntry>(Globals::kSummons);
     uint8_t done[kGroupCount] = {};
 
     for (unsigned g = 0; g < kGroupCount; ++g) {
-        const uint32_t group = kGroups + g * kGroupBytes;
+        CreatureGroup& group = groups[g];
 
         if (done[g]) {
-            const uint8_t groupClass = Memory::Read8(group + kGroupClass), family = Memory::Read8(group + kGroupFamily);
+            const uint8_t groupClass = group.groupClass, family = group.family;
 
             for (unsigned i = 0; i < g; ++i) {
-                const uint32_t other = kGroups + i * kGroupBytes;
+                const CreatureGroup& other = groups[i];
 
-                if (Memory::Read8(other + kGroupClass) == groupClass && family != 0xFF && Memory::Read8(other + kGroupFamily) == family)
-                    Memory::Write8(group + kGroupRelated, Memory::Read8(other + kGroupRelated));
+                if (other.groupClass == groupClass && family != 0xFF && other.family == family)
+                    group.related = other.related;
             }
 
             continue;
@@ -292,42 +338,45 @@ void Match(CpuContext* cpu) {
 
         done[g] = 1;
 
-        if (!Memory::Read8(group + kGroupClass) || Memory::Read8(group + kGroupState) == 1)
+        if (!group.groupClass || group.state == 1)
             continue;
 
-        Memory::Write8(group + kGroupRelated, 0);
-        uint32_t enemy = enemies;
+        group.related = 0;
 
-        for (int32_t i = 0; i < enemyCount; ++i, enemy += kEnemyBytes) {
-            if (!EnemyRelated(group, enemy))
-                continue;
+        if (enemies) {
+            for (int32_t i = 0; i < enemyCount; ++i) {
+                CreatureEnemy& enemy = enemies[i];
 
-            const uint8_t number = Memory::Read8(group + kGroupRelated);
-            Memory::Write8(enemy + kEnemyNumber, number);
-            Memory::Write32(members + 4 * number, enemy);
-            Memory::Write8(group + kGroupRelated, uint8_t(number + 1));
-            const uint8_t id = Memory::Read8(enemy + kEnemyId);
+                if (!EnemyRelated(group, enemy))
+                    continue;
 
-            if (id != Memory::Read8(group + kGroupId))
-                MarkLater(done, group, unsigned(i), id, true);
+                const uint8_t number = group.related;
+                enemy.number = number;
+                memberOut[number] = GuestAddressOf(&enemy);
+                group.related = uint8_t(number + 1);
+                const uint8_t id = enemy.id;
+
+                if (id != group.id)
+                    MarkLater(done, group, unsigned(i), id, true);
+            }
         }
 
-        if (const uint8_t related = Memory::Read8(group + kGroupRelated)) {
-            const uint8_t family = Memory::Read8(group + kGroupFamily);
-            const uint32_t leader = family == 0xFF ? group : FindGroup(Memory::Read8(group + kGroupClass), family);
+        if (const uint8_t related = group.related) {
+            const uint8_t family = group.family;
+            const uint32_t leader = family == 0xFF ? GuestAddressOf(&group) : FindGroup(group.groupClass, family);
             game.Call<0x803446BC>({leader, members, related});
         }
 
         for (unsigned i = 0; i < kEntryCount; ++i) {
-            const uint32_t entry = Entry(i);
+            const CreatureEntry& entry = entries[i];
 
             if (!Related(group, entry))
                 continue;
 
-            Memory::Write8(group + kGroupRelated, uint8_t(Memory::Read8(group + kGroupRelated) + 1));
-            const uint8_t id = Memory::Read8(entry + kEntryId);
+            group.related = uint8_t(group.related + 1);
+            const uint8_t id = entry.id;
 
-            if (id != Memory::Read8(group + kGroupId))
+            if (id != group.id)
                 MarkLater(done, group, i, id, false);
         }
     }
@@ -342,23 +391,23 @@ void FindGroupPort(CpuContext* cpu) {
 }
 
 void ClassFlagsPort(CpuContext* cpu) {
-    cpu->gpr[3] = ClassFlags(cpu->gpr[3]);
+    cpu->gpr[3] = ClassFlags(GuestAt<CreatureGroup>(cpu->gpr[3]));
 }
 
 void HoldsPort(CpuContext* cpu) {
-    cpu->gpr[3] = Holds(cpu->gpr[3], cpu->gpr[4]);
+    cpu->gpr[3] = Holds(GuestAt<CreatureGroup>(cpu->gpr[3]), GuestAt<CreatureEntry>(cpu->gpr[4]));
 }
 
 void RelatedPort(CpuContext* cpu) {
-    cpu->gpr[3] = Related(cpu->gpr[3], cpu->gpr[4]);
+    cpu->gpr[3] = Related(GuestAt<CreatureGroup>(cpu->gpr[3]), GuestAt<CreatureEntry>(cpu->gpr[4]));
 }
 
 void EnemyHoldsPort(CpuContext* cpu) {
-    cpu->gpr[3] = EnemyHolds(cpu->gpr[3], cpu->gpr[4]);
+    cpu->gpr[3] = EnemyHolds(GuestAt<CreatureGroup>(cpu->gpr[3]), GuestAt<CreatureEnemy>(cpu->gpr[4]));
 }
 
 void EnemyRelatedPort(CpuContext* cpu) {
-    cpu->gpr[3] = EnemyRelated(cpu->gpr[3], cpu->gpr[4]);
+    cpu->gpr[3] = EnemyRelated(GuestAt<CreatureGroup>(cpu->gpr[3]), GuestAt<CreatureEnemy>(cpu->gpr[4]));
 }
 
 void CountPort(CpuContext* cpu) {

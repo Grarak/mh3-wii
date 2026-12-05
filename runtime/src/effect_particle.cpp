@@ -28,6 +28,7 @@
 
 #include "abi_bridge.h"
 #include "guest_call.h"
+#include "guest_struct.h"
 #include "memory.h"
 #include "port_check.h"
 #include "ppc_runtime.h"
@@ -54,12 +55,81 @@ extern "C" void func_800AB460(CpuContext* ctx);
     MH3_THROW(std::runtime_error(text));
 }
 
+struct SinFIdxEntry {
+    Be<float> sin;
+    Be<float> cos;
+    Be<float> dsin;
+    Be<float> dcos;
+};
+static_assert(sizeof(SinFIdxEntry) == 16);
+
+struct ParticleManagerData {
+    Pad<0x24> pad00;
+    Be<uint32_t> resource;     // +0x24
+    Pad<0x10> pad28;
+    Be<uint32_t> first;        // +0x38
+    Be<uint32_t> last;         // +0x3C
+    Pad<0x02> pad40;
+    Be<uint16_t> linkOffset;   // +0x42
+    Pad<0x1C> pad44;
+    Be<float> rotationOffset[3]; // +0x60
+    Be<uint8_t> colorMode;     // +0x6C
+    Be<uint8_t> colorTo[4];    // +0x6D
+    Be<uint8_t> colorFrom[4];  // +0x71
+    Pad<0x03> pad75;
+    Be<float> range;           // +0x78
+};
+static_assert(offsetof(ParticleManagerData, resource) == 0x24);
+static_assert(offsetof(ParticleManagerData, first) == 0x38);
+static_assert(offsetof(ParticleManagerData, last) == 0x3C);
+static_assert(offsetof(ParticleManagerData, linkOffset) == 0x42);
+static_assert(offsetof(ParticleManagerData, rotationOffset) == 0x60);
+static_assert(offsetof(ParticleManagerData, colorMode) == 0x6C);
+static_assert(offsetof(ParticleManagerData, colorTo) == 0x6D);
+static_assert(offsetof(ParticleManagerData, colorFrom) == 0x71);
+static_assert(offsetof(ParticleManagerData, range) == 0x78);
+
+struct ParticleData {
+    Pad<0x0C> pad00;
+    Be<uint32_t> lifeStatus;   // +0x0C
+    Pad<0x10> pad10;
+    Be<uint8_t> color[2][2][4]; // +0x20: [layer][index][rgba]
+    Pad<0x10> pad30;
+    Be<float> rotation[3];     // +0x40
+    Pad<0x4D> pad4C;
+    Be<uint8_t> flickerRand;   // +0x99
+    Be<uint8_t> rotRand[3];    // +0x9A
+    Pad<0x2B> pad9D;
+    Be<uint32_t> manager;      // +0xC8
+    Pad<0x10> padCC;
+    Be<uint16_t> age;          // +0xDC
+};
+static_assert(offsetof(ParticleData, lifeStatus) == 0x0C);
+static_assert(offsetof(ParticleData, color) == 0x20);
+static_assert(offsetof(ParticleData, rotation) == 0x40);
+static_assert(offsetof(ParticleData, flickerRand) == 0x99);
+static_assert(offsetof(ParticleData, rotRand) == 0x9A);
+static_assert(offsetof(ParticleData, manager) == 0xC8);
+static_assert(offsetof(ParticleData, age) == 0xDC);
+
+struct EmitterFlickerBody {
+    Pad<0x105> pad00;
+    Be<uint8_t> mode;          // +0x105
+    Be<uint16_t> period;       // +0x106
+    Be<uint8_t> periodRand;    // +0x108
+    Be<uint8_t> amplitude;     // +0x109
+};
+static_assert(offsetof(EmitterFlickerBody, mode) == 0x105);
+static_assert(offsetof(EmitterFlickerBody, period) == 0x106);
+static_assert(offsetof(EmitterFlickerBody, periodRand) == 0x108);
+static_assert(offsetof(EmitterFlickerBody, amplitude) == 0x109);
+
 bool Alive(uint32_t particle) {
-    return FlatRead32(particle + 0x0C) == kLifeAlive;
+    return GuestAt<ParticleData>(particle).lifeStatus == kLifeAlive;
 }
 
 uint32_t LinkOffset(uint32_t manager) {
-    return FlatRead16(manager + 0x42);
+    return GuestAt<ParticleManagerData>(manager).linkOffset;
 }
 
 // nw4r::math::SinFIdx (0x805014B4): |fidx| wrapped below 65536 (while above),
@@ -74,9 +144,9 @@ float SinFIdx(float fidx) {
 
     const uint32_t whole = a >= 65535.0f ? 65535u : uint32_t(a);
     const float fraction = a - float(whole);
-    const uint32_t entry = 0x805744A0 + 16 * (whole & 0xFF);
-    const float slope = fraction * FlatReadFloat32(entry + 8);
-    const float value = FlatReadFloat32(entry) + slope;
+    const auto& entry = (&GuestAt<SinFIdxEntry>(0x805744A0))[whole & 0xFF];
+    const float slope = fraction * float(entry.dsin);
+    const float value = float(entry.sin) + slope;
     return fidx < 0.0f ? -value : value;
 }
 
@@ -84,11 +154,11 @@ float SinFIdx(float fidx) {
 
 namespace EffectParticle {
 uint32_t First(uint32_t manager) {
-    return FlatRead32(manager + 0x38);
+    return GuestAt<ParticleManagerData>(manager).first;
 }
 
 uint32_t Last(uint32_t manager) {
-    return FlatRead32(manager + 0x3C);
+    return GuestAt<ParticleManagerData>(manager).last;
 }
 
 uint32_t Next(uint32_t manager, uint32_t particle) {
@@ -172,10 +242,10 @@ void ColorRgb(uint32_t particle, uint32_t layer, uint32_t index, uint8_t out[3])
     if (index > 1)
         Panic("particle colour index > 1", index);
 
-    const uint32_t color = particle + 0x20 + layer * 8 + index * 4;
+    const auto& color = GuestAt<ParticleData>(particle).color[layer][index];
 
     for (uint32_t k = 0; k < 3; ++k)
-        out[k] = FlatRead8(color + k);
+        out[k] = color[k];
 }
 
 uint8_t ColorAlpha(uint32_t particle, uint32_t layer, uint32_t index) {
@@ -185,24 +255,25 @@ uint8_t ColorAlpha(uint32_t particle, uint32_t layer, uint32_t index) {
     if (index > 1)
         Panic("particle colour index > 1", index);
 
-    return FlatRead8(particle + 0x23 + layer * 8 + index * 4);
+    return GuestAt<ParticleData>(particle).color[layer][index][3];
 }
 
 // The flicker's settings are in the emitter resource (manager +0x24, +8):
 // mode +0x105, period +0x106 (u16), period randomness +0x108, amplitude
 // +0x109; the particle's random byte +0x99 and its age +0xDC.
 uint32_t AlphaFlicker(uint32_t particle) {
-    const uint32_t body = FlatRead32(FlatRead32(particle + 0xC8) + 0x24) + 8;
-    const uint8_t mode = FlatRead8(body + 0x105);
+    const auto& p = GuestAt<ParticleData>(particle);
+    const auto& body = GuestAt<EmitterFlickerBody>(uint32_t(GuestAt<ParticleManagerData>(p.manager).resource) + 8);
+    const uint8_t mode = body.mode;
 
     if (mode == 0)
         return 0xFF;
 
-    const uint32_t base = FlatRead16(body + 0x106);
-    const int32_t random = int32_t(FlatRead8(body + 0x108) * base) * int8_t(FlatRead8(particle + 0x99));
+    const uint32_t base = body.period;
+    const int32_t random = int32_t(uint32_t(body.periodRand) * base) * int8_t(uint8_t(p.flickerRand));
     const uint32_t sum = base + uint32_t(random / 12700);
     const int32_t period = int32_t(sum > 0xFFFF ? 0xFFFF : sum & 0xFFFF);
-    const int32_t age = int32_t(FlatRead16(particle + 0xDC)) - 1;
+    const int32_t age = int32_t(uint16_t(p.age)) - 1;
 
     if (period == 0) {
         // The original divides by zero (no trap, an undefined quotient): keep
@@ -219,7 +290,7 @@ uint32_t AlphaFlicker(uint32_t particle) {
     }
 
     const int32_t phase = int32_t(uint32_t(age - (age / period) * period) & 0xFFFF);
-    const int32_t amplitude = FlatRead8(body + 0x109);
+    const int32_t amplitude = body.amplitude;
     int32_t value;
 
     switch (mode) {
@@ -260,17 +331,18 @@ uint32_t AlphaFlicker(uint32_t particle) {
 }
 
 void ModulateColors(uint32_t manager, uint32_t particle, uint8_t primary[4], uint8_t secondary[4]) {
-    const uint8_t mode = FlatRead8(manager + 0x6C);
+    const auto& mgr = GuestAt<ParticleManagerData>(manager);
+    const uint8_t mode = mgr.colorMode;
 
     if (mode != 1 && mode != 2)
         return;
 
     const auto scale = [&](uint8_t color[4]) {
         for (uint32_t k = 0; k < 4; ++k)
-            color[k] = uint8_t((color[k] * FlatRead8(manager + 0x6D + k) + 128) >> 8);
+            color[k] = uint8_t((color[k] * uint32_t(mgr.colorTo[k]) + 128) >> 8);
     };
 
-    if (mode == 2 && !(FlatReadFloat32(manager + 0x78) < FlatReadFloat32(0x807985A0))) {
+    if (mode == 2 && !(float(mgr.range) < FlatReadFloat32(0x807985A0))) {
         // Fade by the distance of the particle (in the manager's draw frame,
         // the matrix 0x800AE68C left at 0x806969E8) from the centre +0x7C:
         // from the colour +0x71 at the centre to +0x6D at the range +0x78.
@@ -290,7 +362,7 @@ void ModulateColors(uint32_t manager, uint32_t particle, uint8_t primary[4], uin
         }
 
         *cpu = saved;
-        const float range = FlatReadFloat32(manager + 0x78);
+        const float range = mgr.range;
 
         if (!(distance > range)) {
             const float product = FlatReadFloat32(0x807985A4) * distance;
@@ -298,7 +370,7 @@ void ModulateColors(uint32_t manager, uint32_t particle, uint8_t primary[4], uin
             uint32_t weight[4];
 
             for (uint32_t k = 0; k < 4; ++k) {
-                const int32_t from = FlatRead8(manager + 0x71 + k), to = FlatRead8(manager + 0x6D + k);
+                const int32_t from = mgr.colorFrom[k], to = mgr.colorTo[k];
                 weight[k] = uint32_t((from << 8) + t * (to - from)) & 0xFFFF;
             }
 
@@ -315,20 +387,21 @@ void ModulateColors(uint32_t manager, uint32_t particle, uint8_t primary[4], uin
 
 void Rotation(uint32_t particle, float out[3]) {
     const float step = FlatReadFloat32(0x807985F4);
+    const auto& p = GuestAt<ParticleData>(particle);
 
     for (uint32_t k = 0; k < 3; ++k) {
-        out[k] = FlatReadFloat32(particle + 0x40 + 4 * k);
+        out[k] = p.rotation[k];
 
-        if (const uint8_t random = FlatRead8(particle + 0x9A + k)) {
+        if (const uint8_t random = p.rotRand[k]) {
             const float add = step * float(random);
             out[k] = out[k] + add;
         }
     }
 
-    const uint32_t manager = FlatRead32(particle + 0xC8);
+    const auto& mgr = GuestAt<ParticleManagerData>(p.manager);
 
     for (uint32_t k = 0; k < 3; ++k)
-        out[k] = out[k] + FlatReadFloat32(manager + 0x60 + 4 * k);
+        out[k] = out[k] + float(mgr.rotationOffset[k]);
 }
 } // namespace EffectParticle
 

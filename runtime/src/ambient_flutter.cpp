@@ -21,34 +21,67 @@
 #include "abi_bridge.h"
 #include "game_step.h"
 #include "guest_call.h"
+#include "guest_struct.h"
 #include "memory.h"
 #include "port_check.h"
 
 namespace {
 
-enum : uint32_t {
-    kActive = 0x01,     // u8: func_803BA700's answer
-    kCircles = 0x03,    // u8: 1 = circles, 0 = the small kind
-    kArea = 0x04,       // u8
-    kKind = 0x05,       // u8: 0xFF = not drawn, 0x81 = always lit
-    kState = 0x08,      // u8
-    kSubstate = 0x09,   // u8
-    kWait = 0x10,       // s32
-    kPos = 0x14,        // VEC3
-    kChar = 0x38,       // MHchar
-    kModelPos = 0x3C,   // VEC3 (in the MHchar)
-    kModelScale = 0x54, // VEC3 (in the MHchar)
-    kLight = 0x6D,      // u8 (in the MHchar)
-    kG3dWork = 0x144,
-    kModel = 0x150,
-    kVelocity = 0x1C8, // VEC3
-    kSize = 0x1D4,     // f32
-    kFlap0 = 0x1D8,    // u32 (u16 range)
-    kFlap1 = 0x1DC,
-    kPitch = 0x1E8, // u32
-    kYaw = 0x1EC,   // u32
-    kOrbit = 0x1F0, // u32 (u16 range)
+struct FlutterWork {
+    Pad<0x01> pad00;
+    Be<uint8_t> active;      // +0x01: func_803BA700's answer
+    Pad<0x01> pad02;
+    Be<uint8_t> circles;     // +0x03: 1 = circles, 0 = the small kind
+    Be<uint8_t> area;        // +0x04
+    Be<uint8_t> kind;        // +0x05: 0xFF = not drawn, 0x81 = always lit
+    Pad<0x02> pad06;
+    Be<uint8_t> state;       // +0x08
+    Be<uint8_t> substate;    // +0x09
+    Pad<0x06> pad0A;
+    Be<int32_t> wait;        // +0x10
+    Be<float> pos[3];        // +0x14: VEC3
+    Pad<0x18> pad20;
+    uint8_t mhChar[4];       // +0x38: MHchar starts here
+    Be<float> modelPos[3];   // +0x3C: VEC3 (in the MHchar)
+    Pad<0x0C> pad48;
+    Be<float> modelScale[3]; // +0x54: VEC3 (in the MHchar)
+    Pad<0x0D> pad60;
+    Be<uint8_t> light;       // +0x6D (in the MHchar)
+    Pad<0xD6> pad6E;
+    Be<uint32_t> g3dWork;    // +0x144
+    Pad<0x08> pad148;
+    Be<uint32_t> model;      // +0x150
+    Pad<0x74> pad154;
+    Be<float> velocity[3];   // +0x1C8: VEC3
+    Be<float> size;          // +0x1D4
+    Be<uint32_t> flap0;      // +0x1D8 (u16 range)
+    Be<uint32_t> flap1;      // +0x1DC
+    Pad<0x08> pad1E0;
+    Be<uint32_t> pitch;      // +0x1E8
+    Be<uint32_t> yaw;        // +0x1EC
+    Be<uint32_t> orbit;      // +0x1F0 (u16 range)
 };
+static_assert(offsetof(FlutterWork, active) == 0x01);
+static_assert(offsetof(FlutterWork, circles) == 0x03);
+static_assert(offsetof(FlutterWork, area) == 0x04);
+static_assert(offsetof(FlutterWork, kind) == 0x05);
+static_assert(offsetof(FlutterWork, state) == 0x08);
+static_assert(offsetof(FlutterWork, substate) == 0x09);
+static_assert(offsetof(FlutterWork, wait) == 0x10);
+static_assert(offsetof(FlutterWork, pos) == 0x14);
+static_assert(offsetof(FlutterWork, mhChar) == 0x38);
+static_assert(offsetof(FlutterWork, modelPos) == 0x3C);
+static_assert(offsetof(FlutterWork, modelScale) == 0x54);
+static_assert(offsetof(FlutterWork, light) == 0x6D);
+static_assert(offsetof(FlutterWork, g3dWork) == 0x144);
+static_assert(offsetof(FlutterWork, model) == 0x150);
+static_assert(offsetof(FlutterWork, velocity) == 0x1C8);
+static_assert(offsetof(FlutterWork, size) == 0x1D4);
+static_assert(offsetof(FlutterWork, flap0) == 0x1D8);
+static_assert(offsetof(FlutterWork, flap1) == 0x1DC);
+static_assert(offsetof(FlutterWork, pitch) == 0x1E8);
+static_assert(offsetof(FlutterWork, yaw) == 0x1EC);
+static_assert(offsetof(FlutterWork, orbit) == 0x1F0);
 
 constexpr uint32_t kWaits = 0x80795B60;      // s16[4] (r13 - 22400)
 constexpr uint32_t kLightTable = 0x805F89E0; // u8 by kind
@@ -69,11 +102,6 @@ enum : uint32_t {
     PushG3dWork = 0x800D30BC,
 };
 
-void Copy3(uint32_t to, uint32_t from) {
-    for (uint32_t i = 0; i < 12; i += 4)
-        Memory::Write32(to + i, Memory::Read32(from + i));
-}
-
 // The flap scale of one axis: size - sin * (size / 2), with |sin|.
 float FlapScale(GuestCall& call, uint32_t angle, float size) {
     call.Call<SinDegrees>({}, {360.0f * float(angle) / 65536.0f});
@@ -91,131 +119,139 @@ static void AmbientFlutter(CpuContext* ctx) {
     GuestFrame frame{ctx, 0x50};
     GuestCall call{ctx};
     const uint32_t w = frame.Arg(3);
+    auto& flutter = GuestAt<FlutterWork>(w);
     auto random = [&] {
         return call.Call<Random>({0}) & 0xFFFF;
     };
 
     auto wait = [&] {
-        return int32_t(int16_t(Memory::Read16(kWaits + 2 * (random() & 3))));
+        const auto* waits = &GuestAt<Be<int16_t>>(kWaits);
+        return int32_t(int16_t(waits[random() & 3]));
     };
 
-    switch (Memory::Read8(w + kState)) {
+    switch (uint8_t(flutter.state)) {
     case 0: {
-        if (!Memory::Read32(w + kModel)) {
+        if (!flutter.model) {
             call.Call<Free>({w});
             return;
         }
 
-        Memory::Write8(w + kState, 1);
+        flutter.state = 1;
 
-        if (!Memory::Read8(w + kCircles)) {
+        if (!flutter.circles) {
             const float size = 2.0f * (0.5f + 0.1f * float(int32_t(random() % 6)));
-            Memory::WriteFloat32(w + kSize, size);
-            Memory::Write32(w + kPitch, (random() & 15) * 224 - 1792);
-            Memory::Write32(w + kYaw, ((random() & 31) << 11) & 0xFFFF);
-            Memory::WriteFloat32(w + kVelocity + 4, size * Memory::ReadFloat32(kSpeedTable + 4 * (random() & 3)));
+            flutter.size = size;
+            flutter.pitch = (random() & 15) * 224 - 1792;
+            flutter.yaw = ((random() & 31) << 11) & 0xFFFF;
+            const auto* speeds = &GuestAt<Be<float>>(kSpeedTable);
+            flutter.velocity[1] = size * float(speeds[random() & 3]);
         } else {
-            Memory::WriteFloat32(w + kSize, 1.5f);
-            Memory::Write32(w + kPitch, (random() & 15) * 768 - 6144);
-            Memory::Write32(w + kYaw, ((random() & 31) << 11) & 0xFFFF);
-            Memory::WriteFloat32(w + kVelocity + 4, 12.0f);
+            flutter.size = 1.5f;
+            flutter.pitch = (random() & 15) * 768 - 6144;
+            flutter.yaw = ((random() & 31) << 11) & 0xFFFF;
+            flutter.velocity[1] = 12.0f;
         }
 
-        Memory::WriteFloat32(w + kVelocity + 8, 0.0f);
-        Memory::WriteFloat32(w + kVelocity, 0.0f);
-        Memory::Write32(w + kFlap0, ((random() & 31) << 11) & 0xFFFF);
-        Memory::Write32(w + kFlap1, ((random() & 31) << 11) & 0xFFFF);
-        call.Call<RotVecX>({w + kVelocity, Memory::Read32(w + kPitch)});
-        call.Call<RotVecY>({w + kVelocity, Memory::Read32(w + kYaw)});
-        Memory::Write32(w + kOrbit, 0);
-        Memory::Write32(w + kWait, uint32_t(wait()));
-        Memory::Write8(w + kSubstate, 0);
+        flutter.velocity[2] = 0.0f;
+        flutter.velocity[0] = 0.0f;
+        flutter.flap0 = ((random() & 31) << 11) & 0xFFFF;
+        flutter.flap1 = ((random() & 31) << 11) & 0xFFFF;
+        call.Call<RotVecX>({flutter.velocity[0].Address(), flutter.pitch});
+        call.Call<RotVecY>({flutter.velocity[0].Address(), flutter.yaw});
+        flutter.orbit = 0;
+        flutter.wait = wait();
+        flutter.substate = 0;
         call.Call<Place>({w});
         return;
     }
     case 1: {
-        const uint8_t active = uint8_t(call.Call<AreaActive>({Memory::Read8(w + kArea)}));
-        Memory::Write8(w + kActive, active);
+        const uint8_t active = uint8_t(call.Call<AreaActive>({flutter.area}));
+        flutter.active = active;
 
         if (!active) {
-            Memory::Write8(w + kState, 2);
+            flutter.state = 2;
             return;
         }
 
         const int32_t ticks = int32_t(GameStep::Ticks());
         int32_t flying = ticks; // ticks to count off the flight
-        const uint8_t substate = Memory::Read8(w + kSubstate);
+        const uint8_t substate = flutter.substate;
 
         if (substate == 0) {
-            const int32_t left = int32_t(Memory::Read32(w + kWait)) - ticks;
-            Memory::Write32(w + kWait, uint32_t(left));
+            const int32_t left = int32_t(flutter.wait) - ticks;
+            flutter.wait = left;
 
             if (left > 0)
                 return;
 
-            Memory::Write8(w + kSubstate, 1);
+            flutter.substate = 1;
             const int32_t base = wait();
-            Memory::Write32(w + kWait, uint32_t(base + (Memory::Read8(w + kCircles) ? 35 : 40)));
+            flutter.wait = base + (flutter.circles ? 35 : 40);
             flying = 1; // the tick the wait ran out in
         } else if (substate != 1) {
             return;
         }
 
-        const int32_t left = int32_t(Memory::Read32(w + kWait)) - flying;
-        Memory::Write32(w + kWait, uint32_t(left));
+        const int32_t left = int32_t(flutter.wait) - flying;
+        flutter.wait = left;
 
         if (left <= 0) {
-            Memory::Write8(w + kState, 2);
+            flutter.state = 2;
             return;
         }
 
-        const uint8_t kind = Memory::Read8(w + kKind);
+        const uint8_t kind = flutter.kind;
 
         if (kind != 0xFF) {
-            const float size = Memory::ReadFloat32(w + kSize);
-            const uint32_t flap0 = Memory::Read32(w + kFlap0), flap1 = Memory::Read32(w + kFlap1);
+            const float size = flutter.size;
+            const uint32_t flap0 = flutter.flap0, flap1 = flutter.flap1;
             const float scaleX = FlapScale(call, flap0, size);
             const float scaleY = FlapScale(call, flap1, size);
             const int32_t flap = GameStep::Share(4096);
-            Memory::Write32(w + kFlap0, (flap0 + flap) & 0xFFFF);
-            Memory::Write32(w + kFlap1, (flap1 + flap) & 0xFFFF);
+            flutter.flap0 = (flap0 + flap) & 0xFFFF;
+            flutter.flap1 = (flap1 + flap) & 0xFFFF;
 
             const float s = float(GameStep::Scale());
 
-            for (uint32_t i = 0; i < 12; i += 4)
-                Memory::WriteFloat32(w + kPos + i, Memory::ReadFloat32(w + kPos + i) + Memory::ReadFloat32(w + kVelocity + i) * s);
+            for (unsigned i = 0; i < 3; ++i)
+                flutter.pos[i] = float(flutter.pos[i]) + float(flutter.velocity[i]) * s;
 
-            if (Memory::Read8(w + kCircles) == 1) {
-                const uint32_t orbit = (Memory::Read32(w + kOrbit) + GameStep::Share(8192)) & 0xFFFF;
-                Memory::Write32(w + kOrbit, orbit);
-                const uint32_t offset = frame[20], at = frame[8];
-                Memory::WriteFloat32(offset, 5.0f);
-                Memory::WriteFloat32(offset + 4, 0.0f);
-                Memory::WriteFloat32(offset + 8, 0.0f);
-                call.Call<RotVecY>({offset, orbit});
-                call.Call<RotVecX>({offset, Memory::Read32(w + kPitch)});
-                call.Call<RotVecY>({offset, Memory::Read32(w + kYaw)});
-                call.Call<VecAdd>({at, w + kPos, offset});
-                Copy3(w + kModelPos, at);
+            if (flutter.circles == 1) {
+                const uint32_t orbit = (flutter.orbit + GameStep::Share(8192)) & 0xFFFF;
+                flutter.orbit = orbit;
+                const uint32_t offsetAddr = frame[20], atAddr = frame[8];
+                auto* offset = &GuestAt<Be<float>>(offsetAddr);
+                offset[0] = 5.0f;
+                offset[1] = 0.0f;
+                offset[2] = 0.0f;
+                call.Call<RotVecY>({offsetAddr, orbit});
+                call.Call<RotVecX>({offsetAddr, flutter.pitch});
+                call.Call<RotVecY>({offsetAddr, flutter.yaw});
+                call.Call<VecAdd>({atAddr, flutter.pos[0].Address(), offsetAddr});
+                const auto* at = &GuestAt<Be<float>>(atAddr);
+
+                for (unsigned i = 0; i < 3; ++i)
+                    flutter.modelPos[i] = at[i];
             } else {
-                Copy3(w + kModelPos, w + kPos);
+                for (unsigned i = 0; i < 3; ++i)
+                    flutter.modelPos[i] = flutter.pos[i];
             }
 
-            Memory::WriteFloat32(w + kModelScale, scaleX);
-            Memory::WriteFloat32(w + kModelScale + 4, scaleY);
-            Memory::WriteFloat32(w + kModelScale + 8, size);
+            flutter.modelScale[0] = scaleX;
+            flutter.modelScale[1] = scaleY;
+            flutter.modelScale[2] = size;
 
             // (The original first adds the table entry to +0x6D, then overwrites it.)
-            Memory::Write8(w + kLight, Memory::Read8(kLightTable + kind));
+            flutter.light = GuestAt<Be<uint8_t>>(kLightTable + kind);
         }
 
-        call.Call<CharMove>({w + kChar, 0});
-        call.Call<RootDraw>({Memory::Read32(frame.Arg(13) + uint32_t(kSdaRoot)), Memory::Read32(w + kModel)});
+        call.Call<CharMove>({GuestAddressOf(flutter.mhChar), 0});
+        call.Call<RootDraw>({GuestAt<Be<uint32_t>>(frame.Arg(13) + uint32_t(kSdaRoot)), flutter.model});
         return;
     }
     case 2:
-        call.Call<PushG3dWork>({Memory::Read32(w + kG3dWork)});
-        Memory::Write8(w + kState, 3);
+        call.Call<PushG3dWork>({flutter.g3dWork});
+        flutter.state = 3;
         [[fallthrough]];
     case 3:
         call.Call<Free>({w});

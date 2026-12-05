@@ -34,6 +34,7 @@
 #include "game_step.h"
 #include "guest_call.h"
 #include "guest_fields.h"
+#include "guest_struct.h"
 #include "memory.h"
 #include "monster_control.h"
 #include "port_check.h"
@@ -82,43 +83,68 @@ enum : uint32_t {
 constexpr uint32_t kConnected = 0x806A6D7A, kConnectedEdge = 0x806A6D7B; // u8s: the online link, and the step it came up
 
 // The original's x - 1: by the step's whole ticks down to 0, then by 1.
-int32_t CountDown(uint32_t a) {
-    const int32_t x = S16(a);
+int32_t CountDown(Be<int16_t>& field) {
+    const int32_t x = field;
     const int32_t value = x > 0 ? std::max(x - int32_t(GameStep::Ticks()), 0) : x - 1;
-    W16(a, uint32_t(value));
+    field = int16_t(value);
     return value;
 }
 
+struct EnemyHoldState {
+    Be<uint8_t> once;      // +0x762
+    Pad<0x01> pad763;
+    Be<int16_t> count;     // +0x764
+    Be<uint8_t> held;      // +0x766
+    Be<uint8_t> holds;     // +0x767
+    Be<int16_t> holdCount; // +0x768
+};
+static_assert(offsetof(EnemyHoldState, count) == 0x02);
+static_assert(offsetof(EnemyHoldState, held) == 0x04);
+static_assert(offsetof(EnemyHoldState, holds) == 0x05);
+static_assert(offsetof(EnemyHoldState, holdCount) == 0x06);
+
+struct EnemySoundState {
+    Be<uint32_t> handles[3]; // +0x88C
+    Be<int16_t> timers[3];   // +0x898
+    Be<uint8_t> endedCount;  // +0x89E
+};
+static_assert(offsetof(EnemySoundState, timers) == 0x0C);
+static_assert(offsetof(EnemySoundState, endedCount) == 0x12);
+
 void Hold(GuestCall& game, uint32_t em) {
-    if (R8(em + kHeld) != 0)
+    auto& s = GuestAt<EnemyHoldState>(em + kOnce);
+
+    if (s.held != 0)
         return;
 
-    if (R8(em + kHolds) == 1) {
-        W8(em + kHeld, 1);
+    if (s.holds == 1) {
+        s.held = 1;
         game.Call<0x80041EA4>({em + 0x778, em + 0x76C});
     }
 
-    if (S16(em + kHoldCount) > 0)
-        CountDown(em + kHoldCount);
+    if (s.holdCount > 0)
+        CountDown(s.holdCount);
 }
 
 void Countdown764(GuestCall& game, uint32_t em) {
-    if (S16(em + kCount) <= -1)
+    auto& s = GuestAt<EnemyHoldState>(em + kOnce);
+
+    if (s.count <= -1)
         return;
 
     if (game.Call<0x8012F368>({em, 0}) == 1) {
-        W8(em + kOnce, 1);
+        s.once = 1;
         return;
     }
 
-    const bool first = R8(em + kOnce) == 0;
+    const bool first = s.once == 0;
 
-    if (CountDown(em + kCount) >= 1)
+    if (CountDown(s.count) >= 1)
         return;
 
     if (first) {
-        W8(em + kOnce, 1);
-        W16(em + kCount, 2);
+        s.once = 1;
+        s.count = 2;
     } else
         game.Call<0x80133BC0>({em});
 }
@@ -281,49 +307,50 @@ void CrossAreas(GuestCall& game, GuestFrame& frame, uint32_t em) {
 // The three sound handles (+0x88C) and their timers (s16 +0x898): a handle is
 // dropped when the sound system has none (0x803B9EB4) or its time is out.
 void Sounds(GuestCall& game, uint32_t em, bool counts) {
+    auto& snd = GuestAt<EnemySoundState>(em + 0x88C);
+
     for (uint32_t i = 0; i < 3; ++i) {
-        const uint32_t timer = em + 0x898 + i * 2, handle = em + 0x88C + i * 4;
+        if (counts && snd.timers[i] > 0)
+            snd.timers[i] = int16_t(std::max(int32_t(int16_t(snd.timers[i])) - int32_t(GameStep::Ticks()), 0));
 
-        if (counts && S16(timer) > 0)
-            W16(timer, uint32_t(std::max(S16(timer) - int32_t(GameStep::Ticks()), 0)));
-
-        const uint32_t sound = R32(handle);
+        const uint32_t sound = snd.handles[i];
 
         if (sound == 0xFFFFFFFFu)
             continue;
 
         const bool alive = game.Call<0x803B9EB4>({sound}) != 0;
 
-        if (alive && S16(timer) >= 1)
+        if (alive && snd.timers[i] >= 1)
             continue;
 
         if (int32_t(game.Call<0x803B9AA4>({sound})) > 0)
-            W8(em + 0x89E, R8(em + 0x89E) + 1);
+            snd.endedCount = uint8_t(uint8_t(snd.endedCount) + 1);
 
         if (alive)
             game.Call<0x803B99F8>({sound});
 
-        W32(handle, 0xFFFFFFFFu);
+        snd.handles[i] = 0xFFFFFFFFu;
     }
 }
 
 // The height offset (+0x1AC): large it decays, small it moves to 0 by 10.
 void EaseHeight(uint32_t em) {
-    const float height = RF(em + kHeight);
+    auto& h = GuestAt<Be<float>>(em + kHeight);
+    const float height = h;
 
     if (std::fabs(height) > 100.0f) {
-        WF(em + kHeight, height * float(MH3_Decay(double(0.9f))));
+        h = height * float(MH3_Decay(double(0.9f)));
         return;
     }
 
     const float step = float(MH3_PerStep(10.0));
 
     if (height > step)
-        WF(em + kHeight, height - step);
+        h = height - step;
     else if (height >= -10.0f)
-        WF(em + kHeight, 0.0f);
+        h = 0.0f;
     else
-        WF(em + kHeight, height + step);
+        h = height + step;
 }
 
 // What runs before the action. False when the monster left the step.
@@ -355,14 +382,13 @@ bool BeforeAction(GuestCall& game, GuestFrame& frame, uint32_t em) {
 
 void ClearStepState(GuestCall& game, uint32_t em) {
     game.Call<0x8012836C>({em});
-
-    for (uint32_t k = 0; k < 12; k += 4)
-        WF(em + 0x1A0 + k, 0.0f);
-
-    for (const uint32_t field : {0x1DFu, 0x79Au, 0x784u, 0x30Cu, 0x30Du, 0x30Eu, 0x30Fu})
-        W8(em + field, 0);
-
-    Copy3(em + kPrevious, em + kPosition);
+    uint8_t* host = GuestFlat::HostCached(em);
+    std::memset(host + 0x1A0, 0, 12);
+    host[0x1DF] = 0;
+    host[0x79A] = 0;
+    host[0x784] = 0;
+    std::memset(host + 0x30C, 0, 4);
+    std::memcpy(host + kPrevious, host + kPosition, 12);
 }
 
 void Senses(GuestCall& game, uint32_t em) {

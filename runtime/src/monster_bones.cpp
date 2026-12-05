@@ -33,11 +33,13 @@
 #include "abi_bridge.h"
 #include "g3d_native.h"
 #include "guest_call.h"
+#include "guest_struct.h"
 #include "memory.h"
 #include "nw4r_math.h"
 #include "port_check.h"
 
 #include <cstdint>
+#include <cstring>
 
 extern "C" void func_80139538(CpuContext* ctx);
 extern "C" void func_80139684(CpuContext* ctx);
@@ -59,6 +61,40 @@ constexpr uint32_t kMdlWord = 0x08, kParent = 0x20, kInverse = 0x50, kLocal = 0x
 constexpr uint32_t kFromA = 0xE0, kFromB = 0x110, kResult = 0x140, kNodeWorld = 0x170, kBase = 0x1A0, kBaseInverse = 0x1D0;
 constexpr uint32_t kFrame = 0x210;
 
+struct ResDicNode {
+    Be<uint16_t> bit;        // +0x00
+    Pad<0x02> pad02;
+    Be<uint16_t> left;       // +0x04
+    Be<uint16_t> right;      // +0x06
+    Be<uint32_t> nameOffset; // +0x08
+    Be<uint32_t> dataOffset; // +0x0C
+};
+static_assert(sizeof(ResDicNode) == 16);
+
+struct BoneEntry {
+    Be<uint32_t> node;   // +0x00
+    Be<uint8_t> kind;    // +0x04
+    Pad<0x03> pad05;
+    Be<uint32_t> value;  // +0x08
+    Be<uint32_t> source; // +0x0C
+    Be<uint8_t> part;    // +0x10
+    Pad<0x03> pad11;
+    Be<uint32_t> curves; // +0x14
+};
+static_assert(sizeof(BoneEntry) == kEntryBytes);
+static_assert(offsetof(BoneEntry, kind) == 0x04);
+static_assert(offsetof(BoneEntry, value) == 0x08);
+static_assert(offsetof(BoneEntry, source) == 0x0C);
+static_assert(offsetof(BoneEntry, part) == 0x10);
+static_assert(offsetof(BoneEntry, curves) == 0x14);
+
+struct BoneCallbackObj {
+    Be<uint32_t> vtable; // +0x00
+    Be<uint32_t> em;     // +0x04
+    Be<uint32_t> flags;  // +0x08
+};
+static_assert(sizeof(BoneCallbackObj) == 0x0C);
+
 uint32_t R8(uint32_t a) {
     return MemoryInline::FlatRead8(a);
 }
@@ -73,78 +109,63 @@ uint32_t R32(uint32_t a) {
 
 uint32_t Table(GuestCall& game, uint32_t em) {
     const uint32_t data = game.Call<0x80126098>({em}); // EnemyData
-    return data ? R32(data + 0x94) : 0;
-}
-
-uint32_t StringLength(uint32_t s) {
-    uint32_t n = 0;
-
-    while (R8(s + n))
-        ++n;
-
-    return n;
-}
-
-bool SameString(uint32_t a, uint32_t b) {
-    for (;; ++a, ++b) {
-        const uint32_t c = R8(a);
-
-        if (c != R8(b))
-            return false;
-
-        if (!c)
-            return true;
-    }
+    return data ? uint32_t(GuestAt<Be<uint32_t>>(data + 0x94)) : 0;
 }
 
 // ResDic::Get (0x800922B4, 0x800921A0): the data of `name` in the dictionary
 // at dic, a Patricia trie of 16-byte nodes from +8 (u16 +0 bit, +4 left, +6
 // right, +8 the name's offset, +0xC the data's), 0 for none.
 uint32_t DicFind(uint32_t dic, uint32_t name) {
-    const uint32_t nodes = dic + 8;
-    const uint32_t length = StringLength(name);
-    uint32_t parentBit = R16(nodes);
-    uint32_t at = nodes + R16(dic + 0xC) * 16;
+    const auto* nodes = &GuestAt<ResDicNode>(dic + 8);
+    const char* nameHost = reinterpret_cast<const char*>(GuestFlat::HostCached(name));
+    const uint32_t length = uint32_t(std::strlen(nameHost));
+    uint32_t parentBit = nodes[0].bit;
+    const ResDicNode* at = &nodes[uint16_t(nodes[0].left)];
 
-    for (uint32_t bit = R16(at); bit < parentBit; bit = R16(at)) {
+    for (uint32_t bit = at->bit; bit < parentBit; bit = at->bit) {
         const uint32_t byte = bit >> 3;
-        const bool right = byte < length && ((int32_t(int8_t(R8(name + byte))) >> (bit & 7)) & 1) != 0;
+        const bool right = byte < length && ((int32_t(int8_t(nameHost[byte])) >> (bit & 7)) & 1) != 0;
         parentBit = bit;
-        at = nodes + R16(at + (right ? 6 : 4)) * 16;
+        at = &nodes[uint16_t(right ? at->right : at->left)];
     }
 
-    const uint32_t string = R32(at + 8);
-    return string && SameString(name, dic + string) ? dic + R32(at + 0xC) : 0;
+    const uint32_t string = at->nameOffset;
+
+    if (!string)
+        return 0;
+
+    const char* entryName = reinterpret_cast<const char*>(GuestFlat::HostCached(dic + string));
+    return std::strcmp(nameHost, entryName) == 0 ? dic + uint32_t(at->dataOffset) : 0;
 }
 
 // ResUserData's value (0x8013A408, 0x8013A27C): the entry's +4 from the entry.
 uint32_t UserValue(uint32_t entry) {
-    const uint32_t offset = R32(entry + 4);
+    const uint32_t offset = GuestAt<Be<uint32_t>>(entry + 4);
     return offset ? entry + offset : 0;
 }
 
 // The list at 0x805A1B18: "T-X", "T-Y", "DBL".
 uint32_t TwistKind(uint32_t name) {
-    if (R8(name + 3) != 0)
+    const char* s = reinterpret_cast<const char*>(GuestFlat::HostCached(name));
+
+    if (s[3] != 0)
         return kNoKind;
 
-    const uint32_t a = R8(name), b = R8(name + 1), c = R8(name + 2);
-
-    if (a == 'T' && b == '-' && c == 'X')
+    if (s[0] == 'T' && s[1] == '-' && s[2] == 'X')
         return 0;
 
-    if (a == 'T' && b == '-' && c == 'Y')
+    if (s[0] == 'T' && s[1] == '-' && s[2] == 'Y')
         return 1;
 
-    return a == 'D' && b == 'B' && c == 'L' ? 2 : kNoKind;
+    return s[0] == 'D' && s[1] == 'B' && s[2] == 'L' ? 2 : kNoKind;
 }
 
 uint32_t NodeId(uint32_t node) {
-    return R32(node + 0x10);
+    return GuestAt<Be<uint32_t>>(node + 0x10);
 }
 
 uint32_t ParentOf(uint32_t node) {
-    const uint32_t offset = R32(node + 0x5C);
+    const uint32_t offset = GuestAt<Be<uint32_t>>(node + 0x5C);
     return offset ? node + offset : 0;
 }
 
@@ -164,9 +185,14 @@ float Degrees(uint32_t angle) {
 
 // The rotation (0x80051758): its 3x3 written, the translation left.
 void SetRotation(uint32_t to, uint32_t from) {
-    for (uint32_t row = 0; row < kMtx; row += 0x10)
-        for (uint32_t k = 0; k < 12; k += 4)
-            MemoryInline::FlatWrite32(to + row + k, R32(from + row + k));
+    auto* dst = reinterpret_cast<uint32_t*>(GuestFlat::HostCached(to));
+    const auto* src = reinterpret_cast<const uint32_t*>(GuestFlat::HostCached(from));
+
+    for (uint32_t row = 0; row < 12; row += 4) {
+        dst[row + 0] = src[row + 0];
+        dst[row + 1] = src[row + 1];
+        dst[row + 2] = src[row + 2];
+    }
 }
 
 void TwistNode(GuestCall& game, GuestFrame& frame, uint32_t kind, uint32_t node, uint32_t a, uint32_t b, float weight, uint32_t world) {
@@ -206,11 +232,12 @@ void TwistNode(GuestCall& game, GuestFrame& frame, uint32_t kind, uint32_t node,
 
 // 0x8013A7D4: the link's node moved to the table's lowest above it.
 void AdvanceNode(uint32_t link, uint32_t table) {
-    const uint32_t node = R16(link + 6);
+    auto& linkNode = GuestAt<Be<uint16_t>>(link + 6);
+    const uint32_t node = linkNode;
     uint32_t next = node;
 
-    for (uint32_t entry = table;; entry += kEntryBytes) {
-        const uint32_t index = R32(entry);
+    for (const auto* entry = &GuestAt<BoneEntry>(table);; ++entry) {
+        const uint32_t index = entry->node;
 
         if (index == kEnd)
             break;
@@ -220,11 +247,11 @@ void AdvanceNode(uint32_t link, uint32_t table) {
     }
 
     if (next > node && next != kEnd)
-        MemoryInline::FlatWrite16(link + 6, uint16_t(next));
+        linkNode = uint16_t(next);
 }
 
 void CallEntry(GuestCall& game, uint32_t cb, uint32_t slot, uint32_t empty, uint32_t mdlWord, uint32_t subject, uint32_t link, uint32_t node, uint32_t entry) {
-    const uint32_t fn = R32(R32(cb) + slot);
+    const uint32_t fn = GuestAt<Be<uint32_t>>(uint32_t(GuestAt<BoneCallbackObj>(cb).vtable) + slot);
 
     if (fn != empty)
         game(fn, {cb, subject, mdlWord, link, node, entry});
@@ -234,12 +261,14 @@ void BoneAPort(CpuContext* ctx) {
     GuestFrame frame(ctx, 0x30);
     GuestCall game{ctx};
     const uint32_t cb = frame.Arg(3), result = frame.Arg(4), mdl = frame.Arg(5), link = frame.Arg(6);
-    const uint32_t em = R32(cb + 4), node = R16(link + 6);
+    const auto& cbObj = GuestAt<BoneCallbackObj>(cb);
+    const uint32_t em = cbObj.em, node = GuestAt<Be<uint16_t>>(link + 6);
 
-    if (node == R32(em + 0x110)) {
-        for (uint32_t k = 0; k < 12; k += 4)
-            MemoryInline::FlatWrite32(frame[0x10 + k], 0);
-
+    if (node == uint32_t(GuestAt<Be<uint32_t>>(em + 0x110))) {
+        auto* zero = &GuestAt<Be<uint32_t>>(frame[0x10]);
+        zero[0] = 0;
+        zero[1] = 0;
+        zero[2] = 0;
         G3dNative::ChrAnmResultSetTranslation(result, frame[0x10]);
     }
 
@@ -248,8 +277,8 @@ void BoneAPort(CpuContext* ctx) {
     if (!table)
         return;
 
-    for (uint32_t entry = table;; entry += kEntryBytes) {
-        const uint32_t index = R32(entry);
+    for (const auto* entry = &GuestAt<BoneEntry>(table);; ++entry) {
+        const uint32_t index = entry->node;
 
         if (index == kEnd)
             break;
@@ -257,13 +286,13 @@ void BoneAPort(CpuContext* ctx) {
         if (index != node)
             continue;
 
-        const uint32_t kind = R8(entry + 4);
+        const uint32_t kind = entry->kind;
         const bool first = kind == 0 || kind == 3 || kind == 4;
-        MemoryInline::FlatWrite32(frame[kMdlWord], R32(mdl));
-        CallEntry(game, cb, first ? kEntryA : kEntryOtherA, first ? 0 : kEmptyA, frame[kMdlWord], result, link, node, entry);
+        GuestAt<Be<uint32_t>>(frame[kMdlWord]) = GuestAt<Be<uint32_t>>(mdl);
+        CallEntry(game, cb, first ? kEntryA : kEntryOtherA, first ? 0 : kEmptyA, frame[kMdlWord], result, link, node, GuestAddressOf(entry));
     }
 
-    if ((R32(cb + 8) & 2) == 0)
+    if ((cbObj.flags & 2) == 0)
         AdvanceNode(link, table);
 }
 
@@ -271,14 +300,14 @@ void BoneBPort(CpuContext* ctx) {
     GuestFrame frame(ctx, 0x20);
     GuestCall game{ctx};
     const uint32_t cb = frame.Arg(3), args = frame.Arg(4), mdl = frame.Arg(5), link = frame.Arg(6);
-    const uint32_t node = R16(link + 6);
-    const uint32_t table = Table(game, R32(cb + 4));
+    const uint32_t node = GuestAt<Be<uint16_t>>(link + 6);
+    const uint32_t table = Table(game, GuestAt<BoneCallbackObj>(cb).em);
 
     if (!table)
         return;
 
-    for (uint32_t entry = table;; entry += kEntryBytes) {
-        const uint32_t index = R32(entry);
+    for (const auto* entry = &GuestAt<BoneEntry>(table);; ++entry) {
+        const uint32_t index = entry->node;
 
         if (index == kEnd)
             break;
@@ -286,9 +315,9 @@ void BoneBPort(CpuContext* ctx) {
         if (index != node)
             continue;
 
-        const bool first = R8(entry + 4) < 4;
-        MemoryInline::FlatWrite32(frame[kMdlWord], R32(mdl));
-        CallEntry(game, cb, first ? kEntryB : kEntryOtherB, first ? 0 : kEmptyB, frame[kMdlWord], args, link, node, entry);
+        const bool first = entry->kind < 4;
+        GuestAt<Be<uint32_t>>(frame[kMdlWord]) = GuestAt<Be<uint32_t>>(mdl);
+        CallEntry(game, cb, first ? kEntryB : kEntryOtherB, first ? 0 : kEmptyB, frame[kMdlWord], args, link, node, GuestAddressOf(entry));
     }
 
     AdvanceNode(link, table);
@@ -341,29 +370,31 @@ void BoneCPort(CpuContext* ctx) {
         TwistNode(game, frame, kind, node, DicFind(nodes, UserValue(a)), DicFind(nodes, UserValue(b)), weight, world);
     }
 
-    for (uint32_t entry = table; entry && R32(entry) != kEnd; entry += kEntryBytes) {
-        const uint32_t kind = R8(entry + 4), part = R8(entry + 0x10), source = R32(entry + 0xC);
+    if (table) {
+        for (const auto* entry = &GuestAt<BoneEntry>(table); entry->node != kEnd; ++entry) {
+            const uint32_t kind = entry->kind, part = entry->part, source = entry->source;
 
-        if ((kind != 0 && kind != 3) || R32(entry + 8) - 1 > 1 || part >= 2 || R8(em + part * kPartBytes + 0x488) > 1 || source == kEnd)
-            continue;
+            if ((kind != 0 && kind != 3) || uint32_t(entry->value) - 1 > 1 || part >= 2 || R8(em + part * kPartBytes + 0x488) > 1 || source == kEnd)
+                continue;
 
-        const uint32_t to = NodeId(G3dNative::ResDicAtOffset14(mdlRef, R32(entry)));
-        const uint32_t from = NodeId(G3dNative::ResDicAtOffset14(mdlRef, source));
-        G3dNative::MtxCopy(world + from * kMtx, world + to * kMtx);
+            const uint32_t to = NodeId(G3dNative::ResDicAtOffset14(mdlRef, entry->node));
+            const uint32_t from = NodeId(G3dNative::ResDicAtOffset14(mdlRef, source));
+            G3dNative::MtxCopy(world + from * kMtx, world + to * kMtx);
+        }
     }
 
-    const uint32_t done = R32(R32(cb) + kDone);
+    const uint32_t done = GuestAt<Be<uint32_t>>(uint32_t(GuestAt<BoneCallbackObj>(cb).vtable) + kDone);
 
     if (done != kEmptyDone) {
-        MemoryInline::FlatWrite32(frame[kMdlWord], mdl);
+        GuestAt<Be<uint32_t>>(frame[kMdlWord]) = mdl;
         game(done, {cb, world, frame[kMdlWord], link});
     }
 }
 
 // Only a live part's kinds 0 and 3 and kind 4 do anything here.
 void BoneEntryAPort(CpuContext* ctx) {
-    const uint32_t entry = ctx->gpr[8];
-    const uint32_t kind = R8(entry + 4);
+    const auto& entry = GuestAt<BoneEntry>(ctx->gpr[8]);
+    const uint32_t kind = entry.kind;
 
     if (kind == 4) {
         func_80139684(ctx);
@@ -373,18 +404,19 @@ void BoneEntryAPort(CpuContext* ctx) {
     if (kind != 0 && kind != 3)
         return;
 
-    const uint32_t state = R32(ctx->gpr[3] + 4) + R8(entry + 0x10) * kPartBytes;
+    const uint32_t state = uint32_t(GuestAt<BoneCallbackObj>(ctx->gpr[3]).em) + uint32_t(entry.part) * kPartBytes;
 
-    if (R8(state + 0x488) >= 2 && R32(entry + 0x14) != 0)
+    if (R8(state + 0x488) >= 2 && entry.curves != 0)
         func_80139684(ctx);
 }
 
 void BoneEntryBPort(CpuContext* ctx) {
-    const uint32_t em = R32(ctx->gpr[3] + 4), args = ctx->gpr[4], entry = ctx->gpr[8];
-    const uint32_t kind = R8(entry + 4), value = R32(entry + 8);
+    const uint32_t em = GuestAt<BoneCallbackObj>(ctx->gpr[3]).em, args = ctx->gpr[4];
+    const auto& entry = GuestAt<BoneEntry>(ctx->gpr[8]);
+    const uint32_t kind = entry.kind, value = entry.value;
 
     if (kind == 0 || kind == 3) {
-        const uint32_t part = R8(entry + 0x10);
+        const uint32_t part = entry.part;
 
         // 0x80139AFC: the node's world matrix set from the part's.
         if (part < 2 && value == 0 && R8(em + part * kPartBytes + 0x488) >= 2)

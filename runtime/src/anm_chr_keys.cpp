@@ -24,6 +24,7 @@
 #include "fatal.h"
 #include "g3d_native.h"
 #include "guest_call.h"
+#include "guest_struct.h"
 #include "memory.h"
 #include "port_check.h"
 #include "ppc_runtime.h"
@@ -277,6 +278,38 @@ bool LeanGqrs(uint32_t gqr2, uint32_t gqr3, uint32_t gqr6, uint32_t gqr7) {
     return type(gqr2, 4) && type(gqr3, 5) && type(gqr6, 7) && type(gqr7, 7);
 }
 
+struct TrackHeader {
+    Be<uint16_t> keyCount; // +0x00
+    Pad<0x02> pad02;
+    Be<float> invSpan;     // +0x04: key count / frame span
+    Be<float> scale;       // +0x08 (FVS32 and FVS48)
+    Be<float> offset;      // +0x0C (FVS32 and FVS48)
+};
+static_assert(sizeof(TrackHeader) == 0x10);
+static_assert(offsetof(TrackHeader, invSpan) == 0x04);
+static_assert(offsetof(TrackHeader, scale) == 0x08);
+static_assert(offsetof(TrackHeader, offset) == 0x0C);
+
+struct Fvs48Key {
+    Be<int16_t> frame;
+    Be<uint16_t> value;
+    Be<int16_t> slope;
+};
+static_assert(sizeof(Fvs48Key) == 6);
+
+struct Fvs32Key {
+    Be<uint32_t> word;
+    uint8_t RawFrame() const { return *reinterpret_cast<const uint8_t*>(&word); }
+};
+static_assert(sizeof(Fvs32Key) == 4);
+
+struct Fvs96Key {
+    Be<float> frame;
+    Be<float> value;
+    Be<float> slope;
+};
+static_assert(sizeof(Fvs96Key) == 12);
+
 struct LeanBase {
     uint32_t anm;
     float scale, offset, u8Load, u8Store, u16Load, u16Store, s16Load6, s16Store6, s16Load7;
@@ -284,33 +317,33 @@ struct LeanBase {
 };
 
 struct LeanFvs48 : LeanBase {
-    static constexpr uint32_t kSize = 6;
-    uint32_t Key(uint32_t index) const { return anm + 0x10 + index * kSize; }
-    float Frame(uint32_t key) const { return float(int16_t(MemoryInline::FlatRead16(key))) * s16Load6; }
-    float Value(uint32_t key) const { return ScaledU16(MemoryInline::FlatRead16(key + 2)); }
-    float Slope(uint32_t key) const { return float(int16_t(MemoryInline::FlatRead16(key + 4))) * s16Load7; }
+    using KeyType = Fvs48Key;
+    const KeyType* Key(uint32_t index) const { return &GuestAt<KeyType>(anm + 0x10) + index; }
+    float Frame(const KeyType* key) const { return float(int16_t(key->frame)) * s16Load6; }
+    float Value(const KeyType* key) const { return ScaledU16(key->value); }
+    float Slope(const KeyType* key) const { return float(int16_t(key->slope)) * s16Load7; }
     int32_t Walk(float frame) const { return Quantize<int16_t>(frame, s16Store6); }
-    int32_t Raw(uint32_t key) const { return int16_t(MemoryInline::FlatRead16(key)); }
+    int32_t Raw(const KeyType* key) const { return int16_t(key->frame); }
 };
 
 struct LeanFvs32 : LeanBase {
-    static constexpr uint32_t kSize = 4;
-    uint32_t Key(uint32_t index) const { return anm + 0x10 + index * kSize; }
-    float Frame(uint32_t key) const { return float(MemoryInline::FlatRead8(key)) * u8Load; }
-    float Value(uint32_t key) const { return ScaledU16(MemoryInline::FlatRead32(key) >> 12 & 0xFFF); }
-    float Slope(uint32_t key) const { return float(int32_t(MemoryInline::FlatRead32(key) << 20) >> 20) * s16Load6; }
+    using KeyType = Fvs32Key;
+    const KeyType* Key(uint32_t index) const { return &GuestAt<KeyType>(anm + 0x10) + index; }
+    float Frame(const KeyType* key) const { return float(key->RawFrame()) * u8Load; }
+    float Value(const KeyType* key) const { return ScaledU16(uint32_t(key->word) >> 12 & 0xFFF); }
+    float Slope(const KeyType* key) const { return float(int32_t(uint32_t(key->word) << 20) >> 20) * s16Load6; }
     uint32_t Walk(float frame) const { return Quantize<uint8_t>(frame, u8Store); }
-    uint32_t Raw(uint32_t key) const { return MemoryInline::FlatRead8(key); }
+    uint32_t Raw(const KeyType* key) const { return key->RawFrame(); }
 };
 
 struct LeanFvs96 : LeanBase {
-    static constexpr uint32_t kSize = 12;
-    uint32_t Key(uint32_t index) const { return anm + 8 + index * kSize; }
-    float Frame(uint32_t key) const { return MemoryInline::FlatReadFloat32(key); }
-    float Value(uint32_t key) const { return MemoryInline::FlatReadFloat32(key + 4); }
-    float Slope(uint32_t key) const { return MemoryInline::FlatReadFloat32(key + 8); }
+    using KeyType = Fvs96Key;
+    const KeyType* Key(uint32_t index) const { return &GuestAt<KeyType>(anm + 8) + index; }
+    float Frame(const KeyType* key) const { return key->frame; }
+    float Value(const KeyType* key) const { return key->value; }
+    float Slope(const KeyType* key) const { return key->slope; }
     float Walk(float frame) const { return frame; }
-    float Raw(uint32_t key) const { return Frame(key); }
+    float Raw(const KeyType* key) const { return key->frame; }
 };
 
 template <typename Track>
@@ -333,22 +366,24 @@ struct Lean<Fvs96> {
 template <typename Track>
 double EvaluateLean(uint32_t r2, uint32_t anm, float frame, const CpuContext& cpu) {
     anm = GuestFlat::CachedAlias(anm);
+    const auto& header = GuestAt<TrackHeader>(anm);
 
     typename Lean<Track>::Type t;
     LeanBase& b = t;
     b.anm = anm;
 
     if constexpr (!std::is_same_v<Track, Fvs96>) {
-        b.scale = MemoryInline::FlatReadFloat32(anm + kScale);
-        b.offset = MemoryInline::FlatReadFloat32(anm + kOffset);
+        b.scale = header.scale;
+        b.offset = header.offset;
         b.u8Load = LoadFactor(cpu.gqr[2]), b.u8Store = StoreFactor(cpu.gqr[2]);
         b.s16Load6 = LoadFactor(cpu.gqr[6]), b.s16Store6 = StoreFactor(cpu.gqr[6]);
         b.s16Load7 = LoadFactor(cpu.gqr[7]);
     }
 
     b.u16Load = LoadFactor(cpu.gqr[3]), b.u16Store = StoreFactor(cpu.gqr[3]);
-    const uint32_t count = MemoryInline::FlatRead16(anm + kKeyCount);
-    const uint32_t first = t.Key(0), last = t.Key(count - 1);
+    const uint32_t count = header.keyCount;
+    const auto* first = t.Key(0);
+    const auto* last = first + (count - 1);
 
     const float firstFrame = t.Frame(first);
 
@@ -358,24 +393,24 @@ double EvaluateLean(uint32_t r2, uint32_t anm, float frame, const CpuContext& cp
     if (t.Frame(last) <= frame)
         return t.Value(last);
 
-    const float estimate = MemoryInline::FlatReadFloat32(anm + kInvSpan) * ((frame - firstFrame) * (float(count) * b.u16Load));
+    const float estimate = float(header.invSpan) * ((frame - firstFrame) * (float(count) * b.u16Load));
     const uint32_t index = Quantize<uint16_t>(estimate, b.u16Store);
 
     if (int32_t(index) > int32_t(count) - 1)
         Panic("estimatePos is out of bounds", index);
 
     const auto walk = t.Walk(frame);
-    uint32_t key = t.Key(index);
+    const auto* key = first + index;
 
     if (walk < t.Raw(key)) {
         do
-            key -= Track::kSize;
+            --key;
         while (walk < t.Raw(key));
     } else {
         do
-            key += Track::kSize;
+            ++key;
         while (t.Raw(key) <= walk);
-        key -= Track::kSize;
+        --key;
     }
 
     const float f0 = t.Frame(key);
@@ -383,7 +418,7 @@ double EvaluateLean(uint32_t r2, uint32_t anm, float frame, const CpuContext& cp
     if (frame == f0)
         return t.Value(key);
 
-    const uint32_t next = key + Track::kSize;
+    const auto* next = key + 1;
     const float v0 = t.Value(key), t0 = t.Slope(key);
     const float v1 = t.Value(next), t1 = t.Slope(next);
     const float f1 = t.Frame(next);
@@ -395,9 +430,10 @@ double EvaluateLean(uint32_t r2, uint32_t anm, float frame, const CpuContext& cp
     const float s = d * (1.0f / (f1 - f0));
 
     // Hermite, as 0x8008AF34.
-    const float c0 = MemoryInline::FlatReadFloat32(r2 - 31672);
-    const float c1 = MemoryInline::FlatReadFloat32(r2 - 31668);
-    const float c2 = MemoryInline::FlatReadFloat32(r2 - 31664);
+    const auto* c = &GuestAt<Be<float>>(r2 - 31672);
+    const float c0 = c[0];
+    const float c1 = c[1];
+    const float c2 = c[2];
     const float f7 = s - c0;
     const float f6 = d * f7;
     const float f4 = Madd(f7, t0, s * t1);

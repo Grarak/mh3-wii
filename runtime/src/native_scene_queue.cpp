@@ -4,6 +4,7 @@
 #include "fatal.h"
 #include "game_step.h"
 #include "guest_call.h"
+#include "guest_struct.h"
 #include "memory.h"
 #include "frame_split.h"
 #include "g3d_native.h"
@@ -19,35 +20,66 @@
 
 namespace {
 constexpr uint32_t Root = 0x80796e34, Heads = 0x805984e0, Counts = 0x805984f8;
+
+struct GuestSceneNode {
+    Be<uint32_t> link;        // +0x00
+    Be<float> depth;          // +0x04
+    Be<uint8_t> phase;        // +0x08
+    Be<uint8_t> initialized;  // +0x09
+    Pad<0x02> pad0A;
+    Be<float> position[3];    // +0x0C
+    Be<uint32_t> object;      // +0x18
+    Be<uint8_t> type;         // +0x1C
+    Be<uint8_t> category;     // +0x1D
+    Be<uint16_t> flags;       // +0x1E
+    Be<uint32_t> callback;    // +0x20
+    Be<float> nearLimit;      // +0x24
+    Be<float> farLimit;       // +0x28
+    Pad<0x08> pad2C;
+};
+static_assert(sizeof(GuestSceneNode) == 52);
+static_assert(offsetof(GuestSceneNode, depth) == 4);
+static_assert(offsetof(GuestSceneNode, phase) == 8);
+static_assert(offsetof(GuestSceneNode, initialized) == 9);
+static_assert(offsetof(GuestSceneNode, position) == 12);
+static_assert(offsetof(GuestSceneNode, object) == 24);
+static_assert(offsetof(GuestSceneNode, type) == 28);
+static_assert(offsetof(GuestSceneNode, category) == 29);
+static_assert(offsetof(GuestSceneNode, flags) == 30);
+static_assert(offsetof(GuestSceneNode, callback) == 32);
+static_assert(offsetof(GuestSceneNode, nearLimit) == 36);
+static_assert(offsetof(GuestSceneNode, farLimit) == 40);
+
 void ReadNode(void*, uint32_t address, mh3_scene_node* node) {
+    const auto& src = GuestAt<GuestSceneNode>(address);
     *node = {};
     node->identity = address;
-    node->depth = Memory::ReadFloat32(address + 4);
-    node->phase = Memory::Read8(address + 8);
-    node->initialized = Memory::Read8(address + 9);
+    node->depth = src.depth;
+    node->phase = src.phase;
+    node->initialized = src.initialized;
 
     for (unsigned i = 0; i < 3; ++i)
-        node->position[i] = Memory::ReadFloat32(address + 12 + i * 4);
+        node->position[i] = src.position[i];
 
-    node->object = Memory::Read32(address + 24);
-    node->type = Memory::Read8(address + 28);
-    node->category = Memory::Read8(address + 29);
-    node->flags = Memory::Read16(address + 30);
-    node->callback = Memory::Read32(address + 32);
-    node->near_limit = Memory::ReadFloat32(address + 36);
-    node->far_limit = Memory::ReadFloat32(address + 40);
+    node->object = src.object;
+    node->type = src.type;
+    node->category = src.category;
+    node->flags = src.flags;
+    node->callback = src.callback;
+    node->near_limit = src.nearLimit;
+    node->far_limit = src.farLimit;
 }
 
 uint32_t ReadLink(void*, uint32_t address) {
-    return Memory::Read32(address);
+    return GuestAt<Be<uint32_t>>(address);
 }
 
 void WriteLink(void*, uint32_t address, uint32_t link) {
-    Memory::Write32(address, link);
+    GuestAt<Be<uint32_t>>(address) = link;
 }
 
 float ReadDepth(void*, uint32_t address) {
-    return Memory::ReadFloat32(address + 4);
+    return GuestAt<GuestSceneNode>(address).depth;
 }
 
 const mh3_scene_links links{nullptr, ReadLink, WriteLink, ReadDepth};
@@ -55,11 +87,11 @@ uint32_t Head(unsigned category) {
     if (category >= MH3_SCENE_CATEGORIES)
         MH3_THROW(std::runtime_error("Native scene category is out of range"));
 
-    return Memory::Read32(Heads + category * 4);
+    return (&GuestAt<Be<uint32_t>>(Heads))[category];
 }
 
 void Reset(unsigned category) {
-    if (!mh3_scene_reset(&links, Head(category), Memory::Read16(Counts + category * 2)))
+    if (!mh3_scene_reset(&links, Head(category), (&GuestAt<Be<uint16_t>>(Counts))[category]))
         MH3_THROW(std::runtime_error("Native scene bucket storage is invalid"));
 }
 
@@ -71,7 +103,8 @@ void ResetAll() {
 void Enqueue(void*, uint32_t node, uint8_t category, double origin, double span) {
     uint32_t bin = 0;
 
-    if (category >= MH3_SCENE_CATEGORIES || !mh3_scene_bucket(Memory::ReadFloat32(node + 4), origin, span, Memory::Read16(Counts + category * 2), &bin) ||
+    if (category >= MH3_SCENE_CATEGORIES ||
+        !mh3_scene_bucket(GuestAt<GuestSceneNode>(node).depth, origin, span, (&GuestAt<Be<uint16_t>>(Counts))[category], &bin) ||
         !mh3_scene_insert(&links, Head(category) + bin * 4, node, category))
         MH3_THROW(std::runtime_error("Native scene bucket input is invalid"));
 }
@@ -82,40 +115,40 @@ struct WalkAdapter {
 };
 
 uint32_t Count(void*, unsigned set) {
-    return Memory::Read32(0x80796e68 + set * 4);
+    return (&GuestAt<Be<uint32_t>>(0x80796e68))[set];
 }
 
 uint32_t Identity(void*, unsigned set, uint32_t index) {
-    return Memory::Read32(0x80796e60 + set * 4) + index * 52;
+    return (&GuestAt<Be<uint32_t>>(0x80796e60))[set] + index * 52;
 }
 
 void Phase(void*, uint32_t node, uint8_t phase) {
-    Memory::Write8(node + 8, phase);
+    GuestAt<GuestSceneNode>(node).phase = phase;
 }
 
 void Initialized(void*, uint32_t node) {
-    Memory::Write8(node + 9, 1);
+    GuestAt<GuestSceneNode>(node).initialized = 1;
 }
 
 // The traverse's filters, read where their getters read them. The player's
 // split-screen record (0x802BED34): the second one when the split byte
 // (0x800470BC) and MyPlayerIndex are both set.
 uint32_t PlayerRecord() {
-    return Memory::Read8(0x8065b4d6) && Memory::Read8(0x8065aa87) ? 0x806be158 : 0x806bdc60;
+    return GuestAt<Be<uint8_t>>(0x8065b4d6) && GuestAt<Be<uint8_t>>(0x8065aa87) ? 0x806be158 : 0x806bdc60;
 }
 
 int SecondFilter() {
-    return Memory::Read8(PlayerRecord() + 0x284) == 1;
+    return GuestAt<Be<uint8_t>>(PlayerRecord() + 0x284) == 1;
 }
 
 int Query(void*, unsigned kind) {
     switch (kind) {
     case MH3_SCENE_QUERY_DISABLED:
-        return int8_t(Memory::Read8(0x8065b2d7));
+        return int8_t(uint8_t(GuestAt<Be<uint8_t>>(0x8065b2d7)));
     case MH3_SCENE_QUERY_PLAYER_FILTER:
-        return !SecondFilter() && Memory::Read8(PlayerRecord() + 0x188) == 1;
+        return !SecondFilter() && GuestAt<Be<uint8_t>>(PlayerRecord() + 0x188) == 1;
     case MH3_SCENE_QUERY_PLAYER_INDEX:
-        return int8_t(Memory::Read8(0x8065aa87));
+        return int8_t(uint8_t(GuestAt<Be<uint8_t>>(0x8065aa87)));
     case MH3_SCENE_QUERY_SECOND_FILTER:
         return SecondFilter();
     default:
@@ -153,15 +186,18 @@ int Visibility(void*, uint32_t identity, const float view[12]) {
         for (unsigned i = 0; i < 3; ++i)
             point[i] = node.position[i];
     else if (node.type < 2)
-        view_z = Memory::ReadFloat32(node.object + kObjectView + 44);
-    else if (node.type == 2)
+        view_z = GuestAt<Be<float>>(node.object + kObjectView + 44);
+    else if (node.type == 2) {
+        const auto* mtx = &GuestAt<Be<float>>(node.object + kEffectMatrix);
+
         for (unsigned i = 0; i < 3; ++i)
-            point[i] = Memory::ReadFloat32(node.object + kEffectMatrix + 12 + i * 16);
+            point[i] = mtx[3 + i * 4];
+    }
 
     const int visible = mh3_scene_visible(&node, view, point, view_z);
 
     if ((node.flags & 1) || node.type <= 2)
-        Memory::WriteFloat32(identity + 4, node.depth);
+        GuestAt<GuestSceneNode>(identity).depth = node.depth;
 
     return visible;
 }
@@ -170,17 +206,18 @@ int Visibility(void*, uint32_t identity, const float view[12]) {
 // (0x80081778); an effect's matrix word +28.
 float WorldY(void*, uint32_t object, uint8_t type) {
     if (type < 2)
-        return Memory::ReadFloat32(object + kObjectWorld + 44);
+        return GuestAt<Be<float>>(object + kObjectWorld + 44);
 
     if (type == 2)
-        return Memory::ReadFloat32(object + kEffectMatrix + 28);
+        return GuestAt<Be<float>>(object + kEffectMatrix + 28);
 
     return 0;
 }
 
 void EnqueueWalk(void* user, uint32_t node, uint8_t category, float, float) {
     const auto context = static_cast<WalkAdapter*>(user)->context;
-    Enqueue(nullptr, node, category, Memory::ReadFloat32(context + 0xb4), Memory::ReadFloat32(context + 0xb8));
+    const auto* depthRange = &GuestAt<Be<float>>(context + 0xb4);
+    Enqueue(nullptr, node, category, depthRange[0], depthRange[1]);
 }
 
 void Traverse(CpuContext* cpu, uint32_t camera, uint8_t filter) {
@@ -195,17 +232,19 @@ void Traverse(CpuContext* cpu, uint32_t camera, uint8_t filter) {
 
     if (height_mode == 1) {
         adapter.call(0x80074B0C, {camera, 0, frame[0x80], 0});
-        camera_y = Memory::ReadFloat32(frame[0x80]);
+        camera_y = GuestAt<Be<float>>(frame[0x80]);
     }
 
     const int category_mode = int32_t(adapter.call(0x802AFFBC));
     float view[12];
+    const auto* guestView = &GuestAt<Be<float>>(adapter.view_address);
 
     for (unsigned i = 0; i < 12; ++i)
-        view[i] = Memory::ReadFloat32(adapter.view_address + i * 4);
+        view[i] = guestView[i];
 
+    const auto* depthRange = &GuestAt<Be<float>>(context + 0xb4);
     const mh3_scene_walk walk{&adapter, Count, Identity, ReadNode, Phase, Initialized, Query, Callback, Prepare, ApplyView, Visibility, WorldY, EnqueueWalk};
-    mh3_scene_traverse(&walk, view, filter, height_mode, camera_y, category_mode, Memory::ReadFloat32(context + 0xb4), Memory::ReadFloat32(context + 0xb8));
+    mh3_scene_traverse(&walk, view, filter, height_mode, camera_y, category_mode, depthRange[0], depthRange[1]);
 }
 
 void DrawBucket(GuestCall& call, unsigned category, uint8_t pass) {

@@ -12,6 +12,7 @@
 
 #include "game_step.h"
 #include "guest_call.h"
+#include "guest_struct.h"
 #include "memory.h"
 
 #include <cstdint>
@@ -55,18 +56,48 @@ inline bool AnyOf(int32_t first, uint32_t ticks, int32_t n, int32_t k) {
     return Mod(k - first, n) < int32_t(ticks);
 }
 
+struct EnemyHeader {
+    Pad<0x05> pad00;
+    Be<uint8_t> state;    // +0x05: the action's state
+    Be<uint8_t> subState; // +0x06
+    Pad<0x19> pad07;
+    Be<int32_t> count;    // +0x20: the action's count (calls, here ticks)
+};
+static_assert(offsetof(EnemyHeader, state) == kState);
+static_assert(offsetof(EnemyHeader, subState) == kSubState);
+static_assert(offsetof(EnemyHeader, count) == kCount);
+
+struct RumbleRequest {
+    Be<uint32_t> length; // +0x54
+    Be<uint32_t> work;   // +0x58
+    Be<uint8_t> active;  // +0x5C
+    Be<uint8_t> flag5D;  // +0x5D
+    Pad<0x02> pad5E;
+    Be<uint8_t> kind;    // +0x60
+    Pad<0x01> pad61;
+    Be<uint8_t> flag62;  // +0x62
+};
+static_assert(offsetof(RumbleRequest, work) == 0x04);
+static_assert(offsetof(RumbleRequest, active) == 0x08);
+static_assert(offsetof(RumbleRequest, kind) == 0x0C);
+static_assert(offsetof(RumbleRequest, flag62) == 0x0E);
+
 struct Enemy {
     GuestCall& game;
     uint32_t work;
 
-    uint32_t State() const { return Memory::Read8(work + kState); }
-    void State(uint8_t state) const { Memory::Write8(work + kState, state); }
-    void NextState() const { State(uint8_t(State() + 1)); }
-    int32_t Count() const { return int32_t(Memory::Read32(work + kCount)); }
-    void Count(int32_t count) const { Memory::Write32(work + kCount, uint32_t(count)); }
+    EnemyHeader& Header() const { return GuestAt<EnemyHeader>(work); }
+    uint32_t State() const { return Header().state; }
+    void State(uint8_t state) const { Header().state = state; }
+    void NextState() const {
+        auto& state = Header().state;
+        state = uint8_t(uint8_t(state) + 1);
+    }
+    int32_t Count() const { return Header().count; }
+    void Count(int32_t count) const { Header().count = count; }
 
     // The originals add 1 to the count each call: here the step's ticks.
-    void CountTicks() const { Count(Count() + int32_t(GameStep::Ticks())); }
+    void CountTicks() const { Header().count += int32_t(GameStep::Ticks()); }
 
     // The originals' `count % n == k` (or `(count & (n - 1)) == k`) before
     // their +1 of the count: true on the step whose ticks include such a count.
@@ -85,12 +116,13 @@ struct Enemy {
 // rumble request of a monster (0x8066D178).
 inline void Rumble(uint32_t work, uint32_t kind, uint32_t length) {
     constexpr uint32_t kRequest = 0x8066D178;
-    Memory::Write8(kRequest + 0x5C, 1);
-    Memory::Write8(kRequest + 0x5D, 0);
-    Memory::Write32(kRequest + 0x58, work);
-    Memory::Write32(kRequest + 0x54, length);
-    Memory::Write8(kRequest + 0x60, uint8_t(kind));
-    Memory::Write8(kRequest + 0x62, 0);
+    auto& req = GuestAt<RumbleRequest>(kRequest + 0x54);
+    req.active = 1;
+    req.flag5D = 0;
+    req.work = work;
+    req.length = length;
+    req.kind = uint8_t(kind);
+    req.flag62 = 0;
 }
 
 // The event demo clock (a tick site: whole ticks).

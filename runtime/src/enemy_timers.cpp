@@ -37,6 +37,7 @@
 #include "guest_globals.h"
 #include "game_step.h"
 #include "guest_call.h"
+#include "guest_struct.h"
 #include "memory.h"
 #include "port_check.h"
 #include "step_counter.h"
@@ -54,43 +55,51 @@ void S16(uint32_t address, int32_t value) {
 }
 
 // Counts up by the step's ticks while below `cap`, stopping at it.
-void CountUp(uint32_t address, int32_t cap) {
-    const int32_t steps = S16(address);
+void CountUp(Be<int16_t>& field, int32_t cap) {
+    const int32_t steps = field;
 
     if (steps < cap)
-        S16(address, std::min(steps + int32_t(GameStep::Ticks()), cap));
+        field = int16_t(std::min(steps + int32_t(GameStep::Ticks()), cap));
 }
 
 // Counts down by the step's ticks, stopping at 0 (a count below 0 becomes 0).
-void CountDown(uint32_t address) {
-    S16(address, std::max(S16(address) - int32_t(GameStep::Ticks()), 0));
+void CountDown(Be<int16_t>& field) {
+    field = int16_t(std::max(int32_t(int16_t(field)) - int32_t(GameStep::Ticks()), 0));
 }
 
 void StepsTo27000(CpuContext* ctx) {
-    CountUp(ctx->gpr[3] + 0x452, 27000);
+    CountUp(GuestAt<Be<int16_t>>(ctx->gpr[3] + 0x452), 27000);
 }
 
 void TwoCountdowns(CpuContext* ctx) {
-    CountDown(ctx->gpr[3] + 0x200);
-    CountDown(ctx->gpr[3] + 0x202);
+    auto* cd = &GuestAt<Be<int16_t>>(ctx->gpr[3] + 0x200);
+    CountDown(cd[0]);
+    CountDown(cd[1]);
 }
 
 void StepsTo7FFF(CpuContext* ctx) {
-    CountUp(ctx->gpr[3] + 0x440, 0x7FFF);
+    CountUp(GuestAt<Be<int16_t>>(ctx->gpr[3] + 0x440), 0x7FFF);
 }
 
+struct EnemyCycleState {
+    Be<int16_t> countdown; // +0x338
+    Pad<0x02> pad33A;
+    Be<uint16_t> cycle;    // +0x33C
+};
+static_assert(offsetof(EnemyCycleState, cycle) == 0x04);
+
 void CycleAndCountdown(CpuContext* ctx) {
-    const uint32_t self = ctx->gpr[3];
+    auto& state = GuestAt<EnemyCycleState>(ctx->gpr[3] + 0x338);
 
     // The original: + 1, back to 0 at 50.
-    const uint32_t cycle = Memory::Read16(self + 0x33C), next = cycle + GameStep::Ticks();
-    Memory::Write16(self + 0x33C, uint16_t(next < 50 ? next : cycle < 50 ? next % 50 : 0));
+    const uint32_t cycle = state.cycle, next = cycle + GameStep::Ticks();
+    state.cycle = uint16_t(next < 50 ? next : cycle < 50 ? next % 50 : 0);
 
     // The original: - 1 while above 0.
-    const int32_t countdown = S16(self + 0x338);
+    const int32_t countdown = state.countdown;
 
     if (countdown > 0)
-        S16(self + 0x338, std::max(countdown - int32_t(GameStep::Ticks()), 0));
+        state.countdown = int16_t(std::max(countdown - int32_t(GameStep::Ticks()), 0));
 }
 
 constexpr uint32_t CopyVec = 0x80041EA4; // (dst, src)
@@ -119,17 +128,18 @@ void CheckWhileCounting(CpuContext* ctx) {
     GuestFrame frame(ctx, 16);
     GuestCall game{ctx};
     const uint32_t self = frame.Arg(3);
-    const int32_t countdown = S16(self + 0x812);
+    auto* state = &GuestAt<Be<int16_t>>(self + 0x812);
+    const int32_t countdown = state[0];
 
     if (countdown > 0) {
-        S16(self + 0x812, std::max(countdown - int32_t(GameStep::Ticks()), 0));
+        state[0] = int16_t(std::max(countdown - int32_t(GameStep::Ticks()), 0));
 
         if (StepCounter::Every(32, 8))
             game.Call<0x80133874>({self, Globals::kSystem});
     }
 
-    if (S16(self + 0x812) <= 0)
-        S16(self + 0x814, 0);
+    if (state[0] <= 0)
+        state[1] = 0;
 }
 
 void PeriodicCheck(CpuContext* ctx) {

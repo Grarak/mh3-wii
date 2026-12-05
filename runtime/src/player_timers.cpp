@@ -18,6 +18,7 @@
 #include "cheats.h"
 #include "game_step.h"
 #include "guest_call.h"
+#include "guest_struct.h"
 #include "port_check.h"
 
 #include <cstdint>
@@ -53,32 +54,50 @@ enum : uint32_t {
 
 struct Plw {
     uint32_t base;
-    int8_t S8(uint32_t o) const { return int8_t(Memory::Read8(base + o)); }
-    uint8_t U8(uint32_t o) const { return Memory::Read8(base + o); }
-    int16_t S16(uint32_t o) const { return int16_t(Memory::Read16(base + o)); }
-    uint16_t U16(uint32_t o) const { return Memory::Read16(base + o); }
-    int32_t S32(uint32_t o) const { return int32_t(Memory::Read32(base + o)); }
-    void W8(uint32_t o, uint32_t v) const { Memory::Write8(base + o, uint8_t(v)); }
-    void W16(uint32_t o, uint32_t v) const { Memory::Write16(base + o, uint16_t(v)); }
-    void W32(uint32_t o, uint32_t v) const { Memory::Write32(base + o, v); }
+    uint8_t* host;
+    explicit Plw(uint32_t addr) : base(addr), host(GuestFlat::HostCached(addr)) {}
+    template <typename T>
+    Be<T>& Field(uint32_t o) const {
+        return *reinterpret_cast<Be<T>*>(host + o);
+    }
+    int8_t S8(uint32_t o) const { return int8_t(uint8_t(Field<uint8_t>(o))); }
+    uint8_t U8(uint32_t o) const { return Field<uint8_t>(o); }
+    int16_t S16(uint32_t o) const { return Field<int16_t>(o); }
+    uint16_t U16(uint32_t o) const { return Field<uint16_t>(o); }
+    int32_t S32(uint32_t o) const { return Field<int32_t>(o); }
+    float RF(uint32_t o) const { return Field<float>(o); }
+    void W8(uint32_t o, uint32_t v) const { Field<uint8_t>(o) = uint8_t(v); }
+    void W16(uint32_t o, uint32_t v) const { Field<uint16_t>(o) = uint16_t(v); }
+    void W32(uint32_t o, uint32_t v) const { Field<uint32_t>(o) = v; }
+    void WF(uint32_t o, float v) const { Field<float>(o) = v; }
     // `if (x > 0) --x`, s8 / s16.
     void Down8(uint32_t o) const {
-        if (S8(o) > 0)
-            W8(o, U8(o) - 1);
+        auto& f = Field<uint8_t>(o);
+        const int8_t v = int8_t(uint8_t(f));
+
+        if (v > 0)
+            f = uint8_t(v - 1);
     }
 
     void Down16(uint32_t o) const {
-        if (S16(o) > 0)
-            W16(o, U16(o) - 1);
+        auto& f = Field<int16_t>(o);
+        const int16_t v = f;
+
+        if (v > 0)
+            f = int16_t(v - 1);
     }
 
     // `if (x > 0 && --x < 1)` (s16): true when the countdown ran out now.
     bool Expired16(uint32_t o) const {
-        if (S16(o) <= 0)
+        auto& f = Field<int16_t>(o);
+        const int16_t v = f;
+
+        if (v <= 0)
             return false;
 
-        W16(o, U16(o) - 1);
-        return S16(o) < 1;
+        const int16_t next = int16_t(v - 1);
+        f = next;
+        return next < 1;
     }
 };
 
@@ -106,9 +125,9 @@ void Tick(GuestCall& game, const Plw p, bool first) {
 
     if (p.S16(0x264) < 30000) { // stamina recovery: 2 * rate per step, up to 30000
         if (Cheats::Toggled(Cheats::Id::SuperSpeed))
-            Memory::WriteFloat32(pl + 0x354, 5.0f);
+            p.WF(0x354, 5.0f);
 
-        const int16_t rate = int16_t(int32_t(Memory::ReadFloat32(pl + 0x354)));
+        const int16_t rate = int16_t(int32_t(p.RF(0x354)));
         p.W16(0x264, uint16_t(p.S16(0x264) + int16_t(rate * 2)));
 
         if (p.S16(0x264) >= 30000)
