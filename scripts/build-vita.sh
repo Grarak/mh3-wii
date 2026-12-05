@@ -12,10 +12,13 @@ task_args=()
 [[ -n ${MH3_VITA_ELF_CREATE:-} ]] && task_args+=("-DVITA_ELF_CREATE:PATH=$MH3_VITA_ELF_CREATE")
 # Reuse another build's dependency downloads when there is one.
 for task_dependency in sdl xxhash fmt imgui sqlite3 zstd; do
-  task_source="$PWD/build/aurora-arm64/_deps/$task_dependency-src"
-  if [[ -d "$task_source" ]]; then
-    task_args+=("-DFETCHCONTENT_SOURCE_DIR_${task_dependency^^}=$task_source")
-  fi
+  for task_other in build/aurora-arm64 build/linux-arm64 build/linux-arm64-dev build/linux-arm32; do
+    task_source="$PWD/$task_other/_deps/$task_dependency-src"
+    if [[ -d "$task_source" ]]; then
+      task_args+=("-DFETCHCONTENT_SOURCE_DIR_${task_dependency^^}=$task_source")
+      break
+    fi
+  done
 done
 cmake -S runtime -B "$task_build_dir" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/toolchains/vita-clang.cmake" \
@@ -25,5 +28,5 @@ cmake -S runtime -B "$task_build_dir" -G Ninja \
   -DAURORA_GXM=ON -DAURORA_ENABLE_CARD=OFF \
   -DAURORA_SDL3_PROVIDER=vendor -DAURORA_SDL3_LINKAGE=static \
   -DBUILD_SHARED_LIBS=OFF "${task_args[@]}" ${MH3_EXTRA_CMAKE_ARGS:-}
-cmake --build "$task_build_dir" --target mh3-vita.vpk --parallel "${BUILD_JOBS:-$(nproc)}"
+cmake --build "$task_build_dir" --target mh3-vita.vpk --parallel "${BUILD_JOBS:-$(getconf _NPROCESSORS_ONLN)}"
 echo "Built $task_build_dir/mh3-vita.vpk"

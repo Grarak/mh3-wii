@@ -13,9 +13,17 @@ set_target_properties(MH3 PROPERTIES SUFFIX ".js")
 # the build machine's, preloaded at the same path into MH3.data. Liberation
 # Sans (SIL OFL) and DejaVu Sans (Bitstream Vera) may be redistributed.
 find_file(MH3_WEB_LAUNCHER_FONT NAMES LiberationSans-Regular.ttf DejaVuSans.ttf
-  PATHS /usr/share/fonts/truetype/liberation /usr/share/fonts/truetype/dejavu NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+  PATHS
+    /usr/share/fonts/truetype/liberation
+    /usr/share/fonts/truetype/dejavu
+    /usr/share/fonts/liberation-sans-fonts
+    /usr/share/fonts/liberation
+    /usr/share/fonts/dejavu-sans-fonts
+    /usr/share/fonts/dejavu
+    /usr/share/fonts/TTF
+  NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
 if(NOT MH3_WEB_LAUNCHER_FONT)
-  message(FATAL_ERROR "The web launcher needs Liberation Sans or DejaVu Sans (apt install fonts-liberation)")
+  message(FATAL_ERROR "The web launcher needs Liberation Sans or DejaVu Sans (install liberation-sans/dejavu-sans or set MH3_WEB_LAUNCHER_FONT)")
 endif()
 
 target_link_options(MH3 PRIVATE "SHELL:--preload-file ${MH3_WEB_LAUNCHER_FONT}@${MH3_WEB_LAUNCHER_FONT}")

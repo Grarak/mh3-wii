@@ -102,7 +102,10 @@ chown -R "$OWNER" /work
     command = ['docker', 'run', '--rm', '--pull', 'never', '-e', 'WINEDEBUG=-all', '-e', 'QEMU_CPU=core2duo',
                '-e', f'JOBS={jobs}', '-e', f'OWNER={os.getuid()}:{os.getgid()}', '-e', 'OPTIONS=' + ' '.join(options),
                '-v', f'{psp2cgc}:/psp2cgc/psp2cgc.exe:ro', '-v', f'{work}:/work', image, 'bash', '-c', script]
-    subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or '').strip()
+        raise RuntimeError(f'psp2cgc docker run failed (exit {result.returncode})' + (f':\n{detail}' if detail else ''))
 
 
 def compile_missing(missing, cache, psp2cgc, image, jobs):

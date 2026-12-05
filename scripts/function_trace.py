@@ -18,6 +18,7 @@ from bisect import bisect_right
 from collections import Counter, defaultdict
 from pathlib import Path
 import re
+import shutil
 import struct
 import subprocess
 
@@ -54,7 +55,8 @@ class Symbols:
             todo[path].append((address, address - base))
         for path, items in todo.items():
             query = "\n".join(f"0x{offset:x}" for _, offset in items) + "\n"
-            out = subprocess.run(["llvm-symbolizer-21", f"--obj={path}", "--no-inlines", "-C", "-f"],
+            symbolizer = shutil.which("llvm-symbolizer-21") or shutil.which("llvm-symbolizer") or "llvm-symbolizer"
+            out = subprocess.run([symbolizer, f"--obj={path}", "--no-inlines", "-C", "-f"],
                                  input=query, capture_output=True, text=True).stdout
             blocks = [b for b in out.split("\n\n") if b.strip()]
             for (address, offset), block in zip(items, blocks):

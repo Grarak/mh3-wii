@@ -317,7 +317,7 @@ void Probe() {
 
 int main(int argc,char** argv) {
     try {
-        const std::string path=argc>1?argv[1]:"/tmp/mh3-native-material-check";
+        const std::string path=argc>1?argv[1]:(std::filesystem::temp_directory_path()/"mh3-native-material-check").string();
         std::filesystem::create_directories(path);Require(aurora_configure_native_target(64,64),"native target setup failed");
         AuroraConfig config{};config.appName="MH3 typed material check";config.userPath=config.cachePath=path.c_str();
         config.desiredBackend=BACKEND_OPENGLES;config.windowWidth=config.windowHeight=64;config.msaa=1;

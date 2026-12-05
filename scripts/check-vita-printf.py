@@ -4,7 +4,7 @@
 VitaSDK's newlib is built without _WANT_IO_C99_FORMATS: "%zu" prints a
 literal "z" and leaves its argument for the next conversion, so a "%s"
 after it reads a size as a pointer and faults (a texture conversion print
-hung the devkit that way). Cast to unsigned long and use %lu instead.
+hung the Vita that way). Cast to unsigned long and use %lu instead.
 """
 from pathlib import Path
 import re

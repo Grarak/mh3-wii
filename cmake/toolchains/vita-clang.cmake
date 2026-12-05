@@ -33,7 +33,7 @@ set(VITA True)
 
 set(VITA_SYSROOT "${VITASDK}/arm-vita-eabi")
 
-# The packaging tools, which src/citra_vita/CMakeLists.txt reaches through vita.cmake.
+# The packaging tools reached through vita.cmake.
 set(VITA_ELF_CREATE "${VITASDK}/bin/vita-elf-create" CACHE PATH "vita-elf-create")
 set(VITA_ELF_EXPORT "${VITASDK}/bin/vita-elf-export" CACHE PATH "vita-elf-export")
 set(VITA_LIBS_GEN "${VITASDK}/bin/vita-libs-gen" CACHE PATH "vita-libs-gen")
@@ -58,15 +58,19 @@ set(CMAKE_RANLIB "llvm-ranlib${VITA_CLANG_SUFFIX}" CACHE PATH "ranlib")
 
 # libstdc++ and the crt objects come from the vitasdk's gcc.
 file(GLOB VITA_GCC_LIB_DIRS "${VITASDK}/lib/gcc/arm-vita-eabi/*")
+if(NOT VITA_GCC_LIB_DIRS)
+    message(FATAL_ERROR "No GCC library directory found under ${VITASDK}/lib/gcc/arm-vita-eabi")
+endif()
 list(GET VITA_GCC_LIB_DIRS 0 VITA_GCC_LIB_DIR)
 file(GLOB VITA_CXX_INCLUDE_DIRS "${VITA_SYSROOT}/include/c++/*")
+if(NOT VITA_CXX_INCLUDE_DIRS)
+    message(FATAL_ERROR "No C++ header directory found under ${VITA_SYSROOT}/include/c++")
+endif()
 list(GET VITA_CXX_INCLUDE_DIRS 0 VITA_CXX_INCLUDE_DIR)
 
 # The target, the sysroot and the C++ header search path go through the variables CMake has for
-# them rather than into CMAKE_<LANG>_FLAGS. With gcc the target was implied by which binary was
-# invoked; with clang it is a flag, and a vendored project that assigns to CMAKE_CXX_FLAGS
-# instead of appending would silently drop it and compile for the host - which is exactly what
-# soundtouch does. These survive that, because CMake emits them itself on every compile.
+# them rather than into CMAKE_<LANG>_FLAGS, so subprojects that overwrite CMAKE_CXX_FLAGS still
+# compile for the Vita target.
 set(CMAKE_C_COMPILER_TARGET "armv7a-none-eabihf")
 set(CMAKE_CXX_COMPILER_TARGET "armv7a-none-eabihf")
 set(CMAKE_ASM_COMPILER_TARGET "armv7a-none-eabihf")
@@ -80,11 +84,6 @@ set(CMAKE_CXX_STANDARD_INCLUDE_DIRECTORIES
 # libraries do. Neither the runtime nor Aurora declares a thread_local, so the executable links
 # no TLS variable and no __emutls_get_address. Native module TLS would need the patched
 # vita-elf-create's TLS template; the stock one rejects R_ARM_TLS_LE32.
-#
-# The architecture options are repeated in the top-level CMakeLists through
-# add_compile_options, which is a directory property and therefore survives a subproject that
-# assigns to CMAKE_CXX_FLAGS. That is not redundancy for its own sake: the software renderer's
-# NEON came out compiled without NEON before it was added.
 #
 # -fno-pic is required, not preference. clang defaults to position-independent code and reaches
 # globals through the GOT, emitting R_ARM_GOT_PREL (relocation type 96); vita-elf-create rejects

@@ -19,7 +19,7 @@
 #include <mutex>
 #include <thread>
 
-// The encoder is an external offline dependency and never enters the game.
+// Offline encoder dependency (stb_dxt.h); never linked into the game.
 #ifdef STB_DXT_HEADER
 #define STB_DXT_IMPLEMENTATION
 #include STB_DXT_HEADER

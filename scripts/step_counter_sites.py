@@ -21,6 +21,7 @@ usage: step_counter_sites.py main.s [overlay.s ...]
     is scanned (below it is the DOL's). The map overlays share a load address:
     a site at a pc two overlays share is an error.
 """
+from pathlib import Path
 import re
 import sys
 
@@ -141,7 +142,7 @@ def main():
             lines.append(e)
         lines.append(None)
     sites, skipped = [], []
-    # Registers holding a lis/addi address, per function (as addrfind.py).
+    # Track registers holding a lis/addi address within each function.
     reg = {}
     for i, e in enumerate(lines):
         if e is None:
@@ -174,9 +175,12 @@ def main():
            "// or 2 on a player's step counter);",
            '// N = 0: N is only known at run time and the test is == 0.']
     out += [f'{{0x{pc:08X}u, {n}u, {k}u, {eq}}},' for pc, n, k, eq in sites]
-    open('runtime/src/step_counter_sites.inc', 'w').write('\n'.join(out) + '\n')
+    root = Path(__file__).resolve().parents[1]
+    (root / 'runtime/src/step_counter_sites.inc').write_text('\n'.join(out) + '\n')
     print(f'{len(sites)} periodic sites ({sum(s[3] > 0 for s in sites)} equality), {len(skipped)} other reads', file=sys.stderr)
     for pc in skipped:
         print(f'  other read at {pc:08x}', file=sys.stderr)
 
-main()
+
+if __name__ == '__main__':
+    main()

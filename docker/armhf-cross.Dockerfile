@@ -9,7 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/trixie/ llvm-toolchain-trixie-21 main" \
        > /etc/apt/sources.list.d/llvm-21.list \
     && dpkg --add-architecture armhf && apt-get update && apt-get install -y --no-install-recommends \
-      git python3 python3-yaml pkg-config cmake ninja-build file \
+      git python3 pkg-config cmake ninja-build file \
       clang-21 lld-21 llvm-21 \
       libc6-dev:armhf libstdc++-14-dev:armhf libgcc-14-dev:armhf \
       libx11-dev:armhf libxext-dev:armhf libxrandr-dev:armhf \

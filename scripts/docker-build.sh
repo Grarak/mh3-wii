@@ -15,6 +15,7 @@ if [[ -t 0 && -t 1 ]]; then tty_args=(-it); fi
 exec docker run --rm "${tty_args[@]}" -u "$(id -u):$(id -g)" \
   -e HOME="$PWD/build/.docker-home" -e MH3_ARCH="${MH3_ARCH:-arm32}" \
   -e DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 \
-  -e BUILD_JOBS -e MH3_BUILD_DIR -e MH3_EXTRA_CMAKE_ARGS \
+  -e BUILD_JOBS -e MH3_BUILD_DIR -e MH3_EXTRA_CMAKE_ARGS -e MH3_NINJA_ARGS \
   -e MH3_CLANG -e MH3_ARM32_CPU -e MH3_ARM32_FPU \
+  -e DOTNET_BIN -e WIICOMPILED_ROOT -e TRANSLATE_JOBS -e OVERLAY_JOBS -e AURORA_ROOT \
   -v "$PWD:$PWD" -w "$PWD" "$image" "$@"

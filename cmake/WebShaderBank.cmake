@@ -18,7 +18,7 @@ set(WEB_SHADER_BANK_CACHE "" CACHE PATH "Converted WGSL cache (default: ~/.cache
 function(mh3_web_shader_bank target xxhash_dir)
   set(root "${MH3_WEB_SHADER_BANK_ROOT}")
   set(dir "${CMAKE_BINARY_DIR}/web-shader-bank")
-  find_program(MH3_HOST_CXX NAMES clang++-21 clang++ c++ REQUIRED)
+  find_program(MH3_HOST_CXX NAMES clang++-21 clang++ c++ NO_CMAKE_FIND_ROOT_PATH REQUIRED)
   find_program(MH3_ZSTD zstd REQUIRED)
   find_program(MH3_GLSLANG glslangValidator REQUIRED)
   find_program(MH3_NAGA naga HINTS "$ENV{HOME}/.cargo/bin" REQUIRED)

@@ -233,15 +233,20 @@ def summarize(path: Path) -> None:
             print(f'{count:8d}  r25=0x{shift:08x} r31=0x{base:08x}')
 
 
-parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('action', choices=['enable', 'restore', 'summarize'])
-parser.add_argument('trace', nargs='?', type=Path, help='CSV file for summarize')
-args = parser.parse_args()
-if args.action == 'enable':
-    enable()
-elif args.action == 'restore':
-    restore()
-elif args.trace:
-    summarize(args.trace)
-else:
-    parser.error('summarize requires a CSV path')
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('action', choices=['enable', 'restore', 'summarize'])
+    parser.add_argument('trace', nargs='?', type=Path, help='CSV file for summarize')
+    args = parser.parse_args()
+    if args.action == 'enable':
+        enable()
+    elif args.action == 'restore':
+        restore()
+    elif args.trace:
+        summarize(args.trace)
+    else:
+        parser.error('summarize requires a CSV path')
+
+
+if __name__ == '__main__':
+    main()

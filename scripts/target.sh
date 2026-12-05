@@ -18,7 +18,13 @@ MH3_COMPILER_ARGS=()
 if [[ $MH3_ARCH == arm32 || $(uname -s) != Linux || ! $(uname -m) =~ $mh3_native_arch ]]; then
   MH3_CROSS_ARGS=(-DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/toolchains/linux-$MH3_ARCH.cmake")
 else
-  mh3_clang=${MH3_CLANG:-clang}
+  if [[ -n ${MH3_CLANG:-} ]]; then
+    mh3_clang=$MH3_CLANG
+  elif command -v clang-21 >/dev/null 2>&1; then
+    mh3_clang=clang-21
+  else
+    mh3_clang=clang
+  fi
   MH3_COMPILER_ARGS=(-DCMAKE_C_COMPILER="$mh3_clang" -DCMAKE_CXX_COMPILER="${mh3_clang/clang/clang++}")
 fi
 MH3_BUILD_DIR=${MH3_BUILD_DIR:-build/linux-$MH3_ARCH}

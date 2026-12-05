@@ -19,7 +19,7 @@ set(PSP2CGC "$ENV{PSP2CGC}" CACHE FILEPATH "Absolute path to Sony's psp2cgc.exe"
 function(mh3_gxm_shader_bank target xxhash_dir)
   set(root "${MH3_GXM_SHADER_BANK_ROOT}")
   set(dir "${CMAKE_BINARY_DIR}/gxm-shader-bank")
-  find_program(MH3_HOST_CXX NAMES clang++-21 clang++ c++ REQUIRED)
+  find_program(MH3_HOST_CXX NAMES clang++-21 clang++ c++ NO_CMAKE_FIND_ROOT_PATH REQUIRED)
   find_program(MH3_ZSTD zstd REQUIRED)
   find_program(MH3_DOCKER docker REQUIRED)
   find_package(Python3 COMPONENTS Interpreter REQUIRED)

@@ -88,7 +88,7 @@ def find_table(dol, entry):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--dol', type=pathlib.Path, default=ROOT / 'build/linux-arm64-dev/disc/sys/main.dol')
+    parser.add_argument('--dol', type=pathlib.Path, default=ROOT / 'Assets/DATA/sys/main.dol')
     parser.add_argument('entries', nargs='+')
     args = parser.parse_args()
     dol = Dol(args.dol)

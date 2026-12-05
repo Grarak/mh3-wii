@@ -60,7 +60,7 @@ void same(const aurora::gl::OffscreenState& before,const aurora::gl::OffscreenSt
 
 int main(int argc,char **argv) {
     try {
-        const std::string cache=argc>1?argv[1]:"/tmp/mh3-native-depth-clear";
+        const std::string cache=argc>1?argv[1]:(std::filesystem::temp_directory_path()/"mh3-native-depth-clear").string();
         std::filesystem::create_directories(cache);
         require(aurora_configure_native_target(64,64),"Depth clear target configuration failed");
         AuroraConfig config{};config.appName="MH3 native depth clear check";config.userPath=config.cachePath=cache.c_str();

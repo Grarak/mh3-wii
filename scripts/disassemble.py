@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Disassemble a guest DOL range with Capstone from tools/python."""
+"""Disassemble a guest DOL range with Capstone (requires the capstone package)."""
 import argparse
 import struct
 from pathlib import Path

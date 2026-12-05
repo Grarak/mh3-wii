@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import struct
 import subprocess
 from pathlib import Path
@@ -127,10 +128,15 @@ def main():
     write_changed(work / 'recomp.yml', config)
     toolchain = Path(os.environ.get('WIICOMPILED_ROOT', str(ROOT / 'toolchain')))
     translator = toolchain / 'translator/src/Translator.Cli/bin/Release/net8.0/Translator.Cli.dll'
-    subprocess.run([os.environ.get('DOTNET_BIN', str(ROOT / 'tools/dotnet/dotnet')), str(translator),
+    dotnet = (os.environ.get('DOTNET_BIN')
+              or (str(ROOT / 'tools/dotnet/dotnet') if (ROOT / 'tools/dotnet/dotnet').is_file() else None)
+              or shutil.which('dotnet')
+              or str(ROOT / 'tools/dotnet/dotnet'))
+    threads = os.environ.get('TRANSLATE_JOBS', str(min(8, max(1, (os.cpu_count() or 4) // 2))))
+    subprocess.run([dotnet, str(translator),
                     'translate-recursive', f'0x{prolog:08X}', '--project', str(work / 'recomp.yml'),
                     '--outdir', str(work / 'functions'), '--output-metadata', str(work / 'translation.json'),
-                    '--threads', '8', '--max-instructions', '32768',
+                    '--threads', threads, '--max-instructions', '32768',
                     '--max-bytes', '262144', '--prune-stale',
                     # Only the overlay and its typed callees are used below.
                     '--emit-range', f'0x{text:08X}-0x{text + size:08X}'], cwd=ROOT, check=True)

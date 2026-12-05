@@ -32,6 +32,7 @@ import fcntl
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -45,7 +46,18 @@ TOOLCHAIN = Path(os.environ.get('WIICOMPILED_ROOT', ROOT / 'toolchain'))
 PROJECTS = (TOOLCHAIN / 'translator/src/Translator.Cli', TOOLCHAIN / 'translator/src/Translator.Core',
             TOOLCHAIN / 'Launcher/WiiCompiled.Setup.Common')
 TRANSLATOR = TOOLCHAIN / 'translator/src/Translator.Cli/bin/Release/net8.0/Translator.Cli.dll'
-DOTNET = Path(os.environ.get('DOTNET_BIN', ROOT / 'tools/dotnet/dotnet'))
+def _default_dotnet():
+    if env := os.environ.get('DOTNET_BIN'):
+        return Path(env)
+    bundled = ROOT / 'tools/dotnet/dotnet'
+    if bundled.is_file():
+        return bundled
+    if system := shutil.which('dotnet'):
+        return Path(system)
+    return bundled
+
+
+DOTNET = _default_dotnet()
 DATA = ROOT / 'Assets/DATA'
 GENERATED = ROOT / 'generated'
 STATE = GENERATED / 'translation-state.json'
