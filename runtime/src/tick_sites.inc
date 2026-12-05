@@ -439,6 +439,9 @@
 {0x80398080u, TickSite::Countdown},         // quest result screen: +0x2FF4 countdown, set from seconds * fps by 803973A8
 {0x8039E568u, TickSite::Countup},           // quest result screen (8039E3AC): +0x2FF4 step counter
 {0x8039E5E0u, TickSite::Countdown},         // quest result screen: +0x2FF4 countdown, set from seconds * fps by 8039D174
+{0x803A2854u, TickSite::Countdown},         // Poogie interaction (803A2730, state 0): approach timeout (s16 +6)
+{0x803A2990u, TickSite::CountupEvery, 270}, // Poogie petting (803A2730, state 3): petting steps (s16 +4), == 270 spawns '!' once and 270 + 15 fails
+{0x803A2B9Cu, TickSite::Countdown},         // Poogie interaction (803A2730, state 4): pick-up (30) / angry knockback (20) delay (s16 +6)
 {0x803A451Cu, TickSite::Countdown},         // field actor (803A44AC, wandering): wait (+0x16C) of 100..163 steps
 {0x803B0C00u, TickSite::Countup},           // quest clock (803B0228): steps of quest time (quest work+0x28)
 {0x803B0CE4u, TickSite::Countup},
