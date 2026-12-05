@@ -4,6 +4,7 @@
 #include <aurora/generated_texture.hpp>
 #include <aurora/native_scene_feedback.hpp>
 #include "texture_convert.hpp"
+#include "native_texture_decode.hpp"
 #include "native_texture_layout.hpp"
 #include "native_texture_set.hpp"
 #include "../gl/gl.hpp"
@@ -135,6 +136,104 @@ size_t rgba_allocation(const NativeTextureSource& source) {
 
   return (bytes + 63) & ~size_t(63);
 }
+
+#ifdef AURORA_GXM
+gl::Format compact_runtime_format(const NativeTextureSource& source) {
+  switch (source.format) {
+  case 0x0: // GX_TF_I4 (e.g. font atlases): 4-bit swizzled palette (0.5 B/px)
+    if (source.levels == 1 || (std::has_single_bit(source.width) && std::has_single_bit(source.height)))
+      return gl::Format::P4_ABGR;
+    return gl::Format::U8_RRRR;
+  case 0x1: // GX_TF_I8
+    return gl::Format::U8_RRRR;
+  case 0x2: // GX_TF_IA4
+  case 0x3: // GX_TF_IA8
+    return gl::Format::U8U8_GRRR;
+  case 0x4: // GX_TF_RGB565
+    return gl::Format::RGB565;
+  default:
+    return gl::Format::RGBA8;
+  }
+}
+
+size_t runtime_allocation(const NativeTextureSource& source) {
+  if (source.format == NativeTextureFormatYuv420)
+    return rgba_allocation(source);
+  const auto fmt = compact_runtime_format(source);
+  if (fmt == gl::Format::RGBA8)
+    return rgba_allocation(source);
+  return gfx::texture_align(gfx::native_texture_layout(source.width, source.height, source.levels, fmt).total_bytes);
+}
+
+std::vector<uint8_t> pack_i4_to_p4_abgr(const NativeTextureSource& source) {
+  const auto layout = gfx::native_texture_layout(source.width, source.height, source.levels, gl::Format::P4_ABGR);
+  std::vector<uint8_t> out(layout.total_bytes, 0);
+
+  // 16-entry grayscale ABGR palette matching GX I4 intensity expansion (i * 17).
+  for (uint32_t i = 0; i < 16; ++i) {
+    const uint8_t v = uint8_t((i << 4) | i);
+    uint8_t* entry = out.data() + layout.palette_offset + i * 4;
+    entry[0] = v;
+    entry[1] = v;
+    entry[2] = v;
+    entry[3] = v;
+  }
+
+  size_t srcOffset = 0;
+  for (const auto& level : layout.levels) {
+    const uint32_t w = level.width, h = level.height;
+    const uint32_t sw = gfx::native_swizzle_extent(w), sh = gfx::native_swizzle_extent(h);
+    const uint32_t bx = (w + 7) / 8, by = (h + 7) / 8;
+    uint8_t* dst = out.data() + level.offset;
+
+    for (uint32_t ty = 0; ty < by; ++ty) {
+      for (uint32_t tx = 0; tx < bx; ++tx) {
+        const uint8_t* tile = source.bytes.data() + srcOffset;
+        srcOffset += 32;
+        const uint32_t yEnd = std::min(8u, h - ty * 8);
+        const uint32_t xEnd = std::min(8u, w - tx * 8);
+
+        for (uint32_t py = 0; py < yEnd; ++py) {
+          const uint8_t* row = tile + py * 4;
+          const uint32_t y = ty * 8 + py;
+          for (uint32_t px = 0; px < xEnd; ++px) {
+            const uint8_t idx = (row[px / 2] >> (px & 1 ? 0 : 4)) & 0xFu;
+            const size_t at = gfx::native_texture_morton(tx * 8 + px, y, sw, sh);
+            dst[at / 2] |= uint8_t(idx << (4 * (at & 1)));
+          }
+        }
+      }
+    }
+  }
+
+  return out;
+}
+
+std::vector<uint8_t> pack_linear_compact(const uint8_t* rgba, uint32_t w, uint32_t h, gl::Format fmt) {
+  const size_t pixels = size_t(w) * h;
+  const uint32_t bpp = gfx::native_pixel_bytes(fmt);
+  std::vector<uint8_t> out(pixels * bpp);
+
+  if (fmt == gl::Format::U8_RRRR) {
+    for (size_t i = 0; i < pixels; ++i)
+      out[i] = rgba[i * 4];
+  } else if (fmt == gl::Format::U8U8_GRRR) {
+    for (size_t i = 0; i < pixels; ++i) {
+      out[i * 2] = rgba[i * 4];
+      out[i * 2 + 1] = rgba[i * 4 + 3];
+    }
+  } else if (fmt == gl::Format::RGB565) {
+    for (size_t i = 0; i < pixels; ++i) {
+      const uint8_t* p = rgba + i * 4;
+      const uint16_t v = uint16_t(((p[0] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[2] >> 3));
+      out[i * 2] = uint8_t(v);
+      out[i * 2 + 1] = uint8_t(v >> 8);
+    }
+  }
+
+  return out;
+}
+#endif
 
 size_t offline_allocation(const gl::NativeTextureInfo& info) {
 #ifdef AURORA_GXM
@@ -485,7 +584,11 @@ void bind(uint32_t unit, const NativeTextureSource& source, const NativeTextureS
 
   const auto start = s_observer ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
   gl::TexturePtr texture;
+#ifdef AURORA_GXM
+  size_t allocated = runtime_allocation(source);
+#else
   size_t allocated = rgba_allocation(source);
+#endif
 
   if (offline) {
     allocated = offline_allocation(offlineInfo);
@@ -515,30 +618,56 @@ void bind(uint32_t unit, const NativeTextureSource& source, const NativeTextureS
       return;
     }
 
-    gfx::ConvertedTexture converted;
-
-    if (indexed) {
-      if (source.palette_format > 2 || !source.palette_entries || source.palette_entries > 16384 || source.palette.size() < size_t(source.palette_entries) * 2)
-        AURORA_THROW(std::runtime_error("Native indexed texture has no valid palette"));
-
-      converted = gfx::convert_texture_palette(source.format, source.width, source.height, source.levels, {source.bytes.data(), sourceBytes}, static_cast<GXTlutFmt>(source.palette_format),
-                                               source.palette_entries, {source.palette.data(), size_t(source.palette_entries) * 2});
+#ifdef AURORA_GXM
+    const gl::Format targetFormat = compact_runtime_format(source);
+    if (targetFormat == gl::Format::P4_ABGR) {
+      const auto packed = pack_i4_to_p4_abgr(source);
+      texture = gl::create_texture(source.width, source.height, source.levels, gl::Format::P4_ABGR, "Native producer texture");
+      gl::upload_packed_texture(*texture, packed.data(), packed.size());
     } else
-      converted = gfx::convert_texture(source.format, source.width, source.height, source.levels, {source.bytes.data(), sourceBytes});
+#endif
+    {
+      gfx::ConvertedTexture converted;
 
-    if (converted.data.empty() || converted.format != gl::Format::RGBA8)
-      AURORA_THROW(std::runtime_error("Native texture conversion produced no RGBA image"));
+      if (indexed) {
+        if (source.palette_format > 2 || !source.palette_entries || source.palette_entries > 16384 || source.palette.size() < size_t(source.palette_entries) * 2)
+          AURORA_THROW(std::runtime_error("Native indexed texture has no valid palette"));
 
-    if (s_patch)
-      s_patch(source, converted.data.data());
+        converted = gfx::convert_texture_palette(source.format, source.width, source.height, source.levels, {source.bytes.data(), sourceBytes}, static_cast<GXTlutFmt>(source.palette_format),
+                                                 source.palette_entries, {source.palette.data(), size_t(source.palette_entries) * 2});
+      } else
+        converted = gfx::convert_texture(source.format, source.width, source.height, source.levels, {source.bytes.data(), sourceBytes});
 
-    texture = gl::create_texture(source.width, source.height, source.levels, converted.format, "Native producer texture");
-    size_t offset = 0;
+      if (converted.data.empty() || converted.format != gl::Format::RGBA8)
+        AURORA_THROW(std::runtime_error("Native texture conversion produced no RGBA image"));
 
-    for (unsigned mip = 0; mip < source.levels; ++mip) {
-      const unsigned w = std::max(source.width >> mip, 1u), h = std::max(source.height >> mip, 1u);
-      gl::upload_texture(*texture, mip, 0, 0, w, h, converted.data.data() + offset, w * 4);
-      offset += size_t(w) * h * 4;
+      if (s_patch)
+        s_patch(source, converted.data.data());
+
+#ifdef AURORA_GXM
+      if (targetFormat != gl::Format::RGBA8) {
+        texture = gl::create_texture(source.width, source.height, source.levels, targetFormat, "Native producer texture");
+        const uint32_t bpp = gfx::native_pixel_bytes(targetFormat);
+        size_t offset = 0;
+
+        for (unsigned mip = 0; mip < source.levels; ++mip) {
+          const unsigned w = std::max(source.width >> mip, 1u), h = std::max(source.height >> mip, 1u);
+          const auto compact = pack_linear_compact(converted.data.data() + offset, w, h, targetFormat);
+          gl::upload_texture(*texture, mip, 0, 0, w, h, compact.data(), w * bpp);
+          offset += size_t(w) * h * 4;
+        }
+      } else
+#endif
+      {
+        texture = gl::create_texture(source.width, source.height, source.levels, converted.format, "Native producer texture");
+        size_t offset = 0;
+
+        for (unsigned mip = 0; mip < source.levels; ++mip) {
+          const unsigned w = std::max(source.width >> mip, 1u), h = std::max(source.height >> mip, 1u);
+          gl::upload_texture(*texture, mip, 0, 0, w, h, converted.data.data() + offset, w * 4);
+          offset += size_t(w) * h * 4;
+        }
+      }
     }
   }
 

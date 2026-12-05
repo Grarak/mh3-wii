@@ -151,6 +151,11 @@ void write_texture(const TexturePtr& texture, uint32_t mip, uint32_t x, uint32_t
 
 // Render thread only: upload immediately.
 void upload_texture(const Texture& texture, uint32_t mip, uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, uint32_t bytesPerRow) noexcept;
+#ifdef AURORA_GXM
+// Render thread only: copy a pre-packed native layout (e.g. swizzled P4_ABGR)
+// directly into a fresh CDRAM texture allocation.
+void upload_packed_texture(const Texture& texture, const void* data, size_t bytes) noexcept;
+#endif
 
 struct SamplerDesc {
   GLenum wrapS = GL_CLAMP_TO_EDGE;

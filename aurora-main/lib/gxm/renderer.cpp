@@ -1411,6 +1411,20 @@ void upload_texture(const Texture& texture, uint32_t mip, uint32_t x, uint32_t y
   });
 }
 
+void upload_packed_texture(const Texture& texture, const void* data, size_t bytes) noexcept {
+  gfx::port_capture::upload(&texture, 0, bytes);
+  guarded([&] {
+    auto& r = renderer();
+    auto& storage = r.texture(texture.gl());
+
+    if (!data || storage.size() != bytes || storage.has_gpu_use())
+      AURORA_THROW(std::runtime_error("Native packed texture upload does not match storage"));
+
+    std::memcpy(storage.pixels(), data, bytes);
+    r.entry(texture.gl()).alpha.invalidate();
+  });
+}
+
 void write_texture(const TexturePtr& texture, uint32_t mip, uint32_t x, uint32_t y, uint32_t width, uint32_t height, std::vector<uint8_t>&& data, uint32_t bytesPerRow) noexcept {
   if (!texture || !width || !height)
     return;
