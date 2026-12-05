@@ -37,11 +37,11 @@ public:
     }
 
     operator T() const {
-        return std::bit_cast<T>(MemoryInline::MaybeByteSwap(MemoryInline::HostLoad<Bits>(bytes_)));
+        return std::bit_cast<T>(MemoryInline::MaybeByteSwap(*reinterpret_cast<const Bits*>(bytes_)));
     }
 
     Be& operator=(T value) {
-        MemoryInline::HostStore(bytes_, MemoryInline::MaybeByteSwap(std::bit_cast<Bits>(value)));
+        *reinterpret_cast<Bits*>(bytes_) = MemoryInline::MaybeByteSwap(std::bit_cast<Bits>(value));
         return *this;
     }
 
