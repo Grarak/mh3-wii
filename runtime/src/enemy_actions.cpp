@@ -17,6 +17,7 @@
 // monster_control.cpp) traces every start and can drop the AI's picks.
 #include "abi_bridge.h"
 #include "enemy_work.h"
+#include "game_step.h"
 #include "guest_call.h"
 #include "memory.h"
 #include "monster_control.h"
@@ -48,6 +49,11 @@ enum : uint32_t {
     kRageKind = 0x89F,   // u8
     kStamina = 0x8A2,    // u16
     kVoiceMute = 0xA69,  // u8
+    kDeferTimer = 0xAF0, // s16: online host action-deferral ticks
+    kDeferMode = 0xAF2,  // u8
+    kDeferSub = 0xAF3,   // u8
+    kDeferTarget = 0xAF4,// u8[3]: saved +0x380..+0x382
+    kDeferPos = 0xAF8,   // float[3]: saved +0x36C..+0x377
 };
 
 constexpr uint32_t kSoundProcs = 0x806A9BB4; // em_snd_proc_tbl: per kind, the handler 7
@@ -349,6 +355,58 @@ void TailSpinPort(CpuContext* ctx) {
     TailSpin(ctx, ctx->gpr[3]);
 }
 
+// 0x801282D8: defer an online host's action until the network delay (0x80144560,
+// in 30 Hz ticks) elapses.
+void DeferAction(CpuContext* ctx, uint32_t work, uint8_t mode, uint8_t sub) {
+    if (int16_t(Memory::Read16(work + kDeferTimer)) >= 0)
+        return;
+
+    GuestCall game{ctx};
+    Memory::Write16(work + kDeferTimer, uint16_t(game.Call<NetPeers>()));
+    Memory::Write8(work + kDeferMode, mode);
+    Memory::Write8(work + kDeferSub, sub);
+    Memory::Write8(work + kDeferTarget, R8(work + 0x380));
+    Memory::Write8(work + kDeferTarget + 1, R8(work + 0x381));
+    Memory::Write8(work + kDeferTarget + 2, R8(work + 0x382));
+
+    for (uint32_t i = 0; i < 12; i += 4)
+        Memory::Write32(work + kDeferPos + i, R32(work + 0x36C + i));
+}
+
+void DeferActionPort(CpuContext* ctx) {
+    DeferAction(ctx, ctx->gpr[3], uint8_t(ctx->gpr[4]), uint8_t(ctx->gpr[5]));
+}
+
+// 0x8012836C: step a deferred online host action by game ticks (30 Hz) so the
+// host does not fire deferred actions 2x early at 60 fps.
+void DeferTick(CpuContext* ctx, uint32_t work) {
+    const int32_t left = int16_t(Memory::Read16(work + kDeferTimer));
+
+    if (left < 1)
+        return;
+
+    const int32_t next = left - int32_t(GameStep::Ticks());
+
+    if (next > 0) {
+        Memory::Write16(work + kDeferTimer, uint16_t(next));
+        return;
+    }
+
+    Memory::Write16(work + kDeferTimer, uint16_t(-1));
+    Memory::Write8(work + 0x380, R8(work + kDeferTarget));
+    Memory::Write8(work + 0x381, R8(work + kDeferTarget + 1));
+    Memory::Write8(work + 0x382, R8(work + kDeferTarget + 2));
+
+    for (uint32_t i = 0; i < 12; i += 4)
+        Memory::Write32(work + 0x36C + i, R32(work + kDeferPos + i));
+
+    SetAction(ctx, work, R8(work + kDeferMode), R8(work + kDeferSub), 3, 0x8012839Cu);
+}
+
+void DeferTickPort(CpuContext* ctx) {
+    DeferTick(ctx, ctx->gpr[3]);
+}
+
 } // namespace
 
 extern "C" void func_80128624(CpuContext* ctx);
@@ -386,3 +444,14 @@ extern "C" void MH3_Em007TailSpin(CpuContext* ctx) {
     PortCheck::Call(ctx, "Em007TailSpin", func_801D8F00, TailSpinPort);
 }
 REGISTER_NATIVE_FUNCTION_AS(0x801D8F00, MH3_Em007TailSpin, "Em007TailSpin");
+
+extern "C" void func_801282D8(CpuContext* ctx);
+extern "C" void MH3_EnemyDefer(CpuContext* ctx) {
+    PortCheck::Call(ctx, "EnemyDefer", func_801282D8, DeferActionPort);
+}
+REGISTER_NATIVE_FUNCTION_AS(0x801282D8, MH3_EnemyDefer, "EnemyDefer");
+
+extern "C" void MH3_EnemyDeferTick(CpuContext* ctx) {
+    DeferTickPort(ctx);
+}
+REGISTER_NATIVE_FUNCTION_AS(0x8012836C, MH3_EnemyDeferTick, "EnemyDeferTick");
