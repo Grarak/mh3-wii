@@ -40,7 +40,7 @@ translation:
     - 0x804CDD30
     - 0x804CFE20
 
-# Mario Kart's address-specific native registrations must not be used for MH3.
+# Only MH3's own native registrations are scanned.
 runtime:
   native_registration_root: runtime/src
   native_abi_directories: []
