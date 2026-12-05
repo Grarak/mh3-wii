@@ -6,6 +6,7 @@
 #include "guest_span.h"
 #include "runtime/native/adapters/model_catalog_bridge.h"
 #include "runtime/native/adapters/model_state_bridge.h"
+#include <cstdio>
 #include <stdexcept>
 #include <string>
 #include <array>
@@ -116,10 +117,21 @@ void PutCopiedObjects(uint32_t destination, bool palette, const std::array<bool,
         }
     }
 }
+
+void FreeGenerations() {
+    uint64_t revision = NativeTextureResourceRevision();
+    if (generations.size() > 256) {
+        generations.erase_if([&](const auto& entry) { return entry.second < revision; });
+    }
+    if (initialized_generations.size() > 128) {
+        initialized_generations.erase_if([&](const auto& entry) { return entry.second < revision; });
+    }
+}
 } // namespace
 
 uint64_t ReadNativeTextureGeneration(uint32_t payload) {
     std::lock_guard lock(generationLock);
+    FreeGenerations();
     return NativeTextureGeneration(payload);
 }
 
@@ -134,6 +146,7 @@ uint64_t NativeTextureResourceRevision() {
 
 bool NativeTextureResourceIsOriginal(uint32_t payload, uint64_t generation) {
     std::lock_guard lock(generationLock);
+    FreeGenerations();
     const auto found = initialized_generations.find(payload);
     const auto current = generations.find(payload);
     return generation && found != initialized_generations.end() && found->second == generation && current != generations.end() && current->second == generation;
@@ -145,6 +158,7 @@ void MarkNativeTextureProduced(uint32_t payload, uint64_t generation) {
 
     {
         std::lock_guard lock(generationLock);
+        FreeGenerations();
         auto& previous = generations[payload];
 
         if (generation < previous)
@@ -318,14 +332,26 @@ void InvalidateNativeTexturePayloads(uint32_t address, uint32_t bytes) {
 
     const auto in = [&](uint32_t at) { return at - address < bytes; };
 
+    bool increase = false;
     {
         std::lock_guard lock(generationLock);
-        const size_t erased = generations.erase_if([&](const auto& entry) { return in(entry.first); }) +
-                              initialized_generations.erase_if([&](const auto& entry) { return in(entry.first); });
-
-        if (erased)
-            generationRevision.fetch_add(1, std::memory_order_release);
+        for (auto [payload, _] : generations) {
+            if (in(payload)) {
+                increase = true;
+                break;
+            }
+        }
+        if (!increase) {
+            for (auto [payload, _] : initialized_generations) {
+                if (in(payload)) {
+                    increase = true;
+                    break;
+                }
+            }
+        }
     }
+    if (increase)
+        generationRevision.fetch_add(1, std::memory_order_release);
 
     std::lock_guard lock(objectsLock);
     const size_t erased = O().textures.erase_if([&](const auto& entry) { return in(entry.first); }) +
@@ -356,6 +382,7 @@ void InitializeNativeTextureSource(uint32_t reference, bool palette) {
     const uint32_t payload = palette ? ReadNativeResPalette(reference).payload_address : ReadNativeResTexture(reference).payload_address;
     const uint64_t generation = ProduceNativeTextureSource(payload);
     std::lock_guard lock(generationLock);
+    FreeGenerations();
     initialized_generations.insert_or_assign(payload, generation);
     generationRevision.fetch_add(1, std::memory_order_release);
 }
