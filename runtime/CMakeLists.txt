@@ -78,46 +78,56 @@ if(NOT VITA AND NOT EMSCRIPTEN AND (NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NO
   message(WARNING "Configuring for unsupported host ${CMAKE_SYSTEM_NAME}/${CMAKE_SYSTEM_PROCESSOR}")
 endif()
 
+option(MH3_PGO_GENERATE "Instrument the build to collect a PGO profile (docs/optimizations/cpu/pgo-and-thinlto.md)" OFF)
+set(MH3_PGO_RUNTIME "" CACHE FILEPATH "Profile runtime archive for MH3_PGO_GENERATE when the compiler has none")
+set(MH3_PGO_USE "" CACHE FILEPATH "Indexed clang profile to optimize with (docs/optimizations/cpu/pgo-and-thinlto.md)")
+
+option(MH3_PGO_RELEASE_PROFILE "Release builds optimize with the checked-in profile (pgo/)" ON)
+
 # Release builds (MH3_DEVELOPMENT=OFF) compile and link with ThinLTO: the game,
 # the runtime, Aurora and its dependencies compile to LLVM bitcode, static
 # libraries are archived with llvm-ar, and lld optimizes across all of them at
 # link time. Development builds, and with them every profiling and benchmark
-# build, are left exactly as they were. Set before Aurora so that its targets
-# and the fetched dependencies get it too.
+# build, are left exactly as they were. Vita PGO-generate builds also skip LTO
+# to keep instrumented .text within VitaOS's code segment limit (source-based
+# frontend profiles match AST hashes identically under ThinLTO). Set before
+# Aurora so that its targets and the fetched dependencies get it too.
 if(NOT MH3_DEVELOPMENT)
-  include(CheckIPOSupported)
+  if(NOT (VITA AND MH3_PGO_GENERATE))
+    include(CheckIPOSupported)
 
-  # Also for dependencies whose minimum CMake version predates CMP0069.
-  set(CMAKE_POLICY_DEFAULT_CMP0069 NEW)
+    # Also for dependencies whose minimum CMake version predates CMP0069.
+    set(CMAKE_POLICY_DEFAULT_CMP0069 NEW)
 
-  # ThinLTO needs lld (the Vita and arm32 toolchains already use it, and
-  # Emscripten links with its WebAssembly port); the check below links with it
-  # as well.
-  if(NOT VITA AND NOT EMSCRIPTEN)
-    add_link_options(-fuse-ld=lld)
-  endif()
-
-  block(PROPAGATE mh3_thinlto mh3_thinlto_error)
+    # ThinLTO needs lld (the Vita and arm32 toolchains already use it, and
+    # Emscripten links with its WebAssembly port); the check below links with it
+    # as well.
     if(NOT VITA AND NOT EMSCRIPTEN)
-      string(APPEND CMAKE_C_FLAGS " -fuse-ld=lld")
-      string(APPEND CMAKE_CXX_FLAGS " -fuse-ld=lld")
+      add_link_options(-fuse-ld=lld)
     endif()
 
-    check_ipo_supported(RESULT mh3_thinlto OUTPUT mh3_thinlto_error LANGUAGES C CXX)
-  endblock()
+    block(PROPAGATE mh3_thinlto mh3_thinlto_error)
+      if(NOT VITA AND NOT EMSCRIPTEN)
+        string(APPEND CMAKE_C_FLAGS " -fuse-ld=lld")
+        string(APPEND CMAKE_CXX_FLAGS " -fuse-ld=lld")
+      endif()
 
-  if(NOT mh3_thinlto)
-    message(FATAL_ERROR "Release builds (MH3_DEVELOPMENT=OFF) need ThinLTO with clang and lld: ${mh3_thinlto_error}")
+      check_ipo_supported(RESULT mh3_thinlto OUTPUT mh3_thinlto_error LANGUAGES C CXX)
+    endblock()
+
+    if(NOT mh3_thinlto)
+      message(FATAL_ERROR "Release builds (MH3_DEVELOPMENT=OFF) need ThinLTO with clang and lld: ${mh3_thinlto_error}")
+    endif()
+
+    # CMake's IPO flags for clang are -flto=thin.
+    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+
+    # The link-time backends run at -O2, the level the game code is compiled at
+    # (the driver would pass the -O3 of the release flags), and cache their
+    # objects so that a relink only recompiles the modules that changed.
+    add_link_options("-Wl,--lto-O2" "-Wl,--thinlto-cache-dir=${CMAKE_BINARY_DIR}/thinlto-cache"
+      "-Wl,--thinlto-cache-policy=cache_size_bytes=4g")
   endif()
-
-  # CMake's IPO flags for clang are -flto=thin.
-  set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
-
-  # The link-time backends run at -O2, the level the game code is compiled at
-  # (the driver would pass the -O3 of the release flags), and cache their
-  # objects so that a relink only recompiles the modules that changed.
-  add_link_options("-Wl,--lto-O2" "-Wl,--thinlto-cache-dir=${CMAKE_BINARY_DIR}/thinlto-cache"
-    "-Wl,--thinlto-cache-policy=cache_size_bytes=4g")
 
   # Nor do they have exceptions or unwind tables. Nothing recovers from an
   # exception: an operation whose caller can go on returns a Status, and a
@@ -145,12 +155,6 @@ endif()
 # Linux applies to the Vita build's shared code, and code only one target
 # compiles (the GLES or GXM renderer) stays unprofiled. Set before Aurora so
 # that its targets and the fetched dependencies get it too.
-option(MH3_PGO_GENERATE "Instrument the build to collect a PGO profile (docs/optimizations/cpu/pgo-and-thinlto.md)" OFF)
-set(MH3_PGO_RUNTIME "" CACHE FILEPATH "Profile runtime archive for MH3_PGO_GENERATE when the compiler has none")
-set(MH3_PGO_USE "" CACHE FILEPATH "Indexed clang profile to optimize with (docs/optimizations/cpu/pgo-and-thinlto.md)")
-
-option(MH3_PGO_RELEASE_PROFILE "Release builds optimize with the checked-in profile (pgo/)" ON)
-
 if(MH3_PGO_GENERATE AND MH3_PGO_USE)
   message(FATAL_ERROR "MH3_PGO_GENERATE and MH3_PGO_USE are exclusive")
 endif()
@@ -175,7 +179,18 @@ if(NOT MH3_DEVELOPMENT AND NOT MH3_PGO_GENERATE AND NOT MH3_PGO_USE AND MH3_PGO_
 endif()
 
 if(MH3_PGO_GENERATE)
-  add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-fprofile-instr-generate;-fprofile-continuous>")
+  if(VITA)
+    # Skip inline ISA/memory helpers in runtime/include/ so every translated
+    # instruction does not carry inlined counter increments (keeps .text within
+    # VitaOS's code segment limit while profiling all translated, runtime, and
+    # GXM functions).
+    set(mh3_vita_profile_list "${CMAKE_BINARY_DIR}/vita-profile.list")
+    file(WRITE "${mh3_vita_profile_list}" "[clang]\ndefault:allow\n!src:*runtime/include/*\n")
+    add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-fprofile-instr-generate;-fprofile-list=${mh3_vita_profile_list}>")
+  else()
+    add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-fprofile-instr-generate;-fprofile-continuous>")
+  endif()
+  add_compile_definitions(MH3_PGO_GENERATE=1)
 
   if(MH3_PGO_RUNTIME)
     # After the objects, where the driver puts it: the runtime's weak
@@ -371,7 +386,11 @@ if(NOT VITA AND NOT EMSCRIPTEN)
   endforeach()
 endif()
 
-target_compile_options(MH3 PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:-O2;-gline-tables-only;-ffp-contract=off>)
+if(VITA AND MH3_PGO_GENERATE)
+  target_compile_options(MH3 PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:-Oz;-gline-tables-only;-ffp-contract=off>)
+else()
+  target_compile_options(MH3 PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:-O2;-gline-tables-only;-ffp-contract=off>)
+endif()
 
 if(MH3_ENABLE_FUNCTION_TRACE)
   if(VITA OR EMSCRIPTEN)
@@ -567,6 +586,12 @@ if(VITA)
     target_sources(MH3 PRIVATE vita/fast_tls.c)
     target_link_options(MH3 PRIVATE "-Wl,--wrap=__getreent"
       "-Wl,--wrap=pte_osTlsGetValue")
+  endif()
+
+  if(MH3_PGO_GENERATE)
+    set_property(SOURCE vita/aeabi_memory.c vita/fast_tls.c vita/fast_clock.c
+      vita/pthread_embedded.c vita/newlib_reent.c vita/newlib_sfp.c vita/newlib_net.c
+      APPEND PROPERTY COMPILE_OPTIONS -fno-profile-instr-generate)
   endif()
 
   # Drop unreferenced sections.

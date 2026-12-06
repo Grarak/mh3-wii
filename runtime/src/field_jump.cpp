@@ -66,6 +66,9 @@
 #include "load_progress.h"
 #include "memory.h"
 #include "port_check.h"
+#ifdef __vita__
+#include "../vita/platform.h"
+#endif
 
 #include <cstdio>
 #include <cstdlib>
@@ -290,10 +293,14 @@ void FieldJumpFrame(uint64_t gameFrame) {
     }
 
     // Once, after the quest's loading screen: for scripts that time a run
-    // from the field (scripts/pgo/collect-pi.sh).
+    // from the field.
     if (!jump.entered && jump.loading && !LoadProgress::Showing()) {
         jump.entered = true;
         std::fprintf(stderr, "MH3 field jump: the hunter is in the field\n");
+#ifdef __vita__
+        if (!jump.spawn && jump.exitArea < 0)
+            NotifyVitaPgoSceneReady();
+#endif
     }
 
     if (!jump.spawn)
@@ -317,6 +324,9 @@ void FieldJumpFrame(uint64_t gameFrame) {
 
     std::fprintf(stderr, "MH3 field jump: moved the hunter to %.1f %.1f %.1f\n", jump.spawnPos[0], jump.spawnPos[1], jump.spawnPos[2]);
     jump.spawn = false;
+#ifdef __vita__
+    NotifyVitaPgoSceneReady();
+#endif
 }
 
 // The hunter's exit check; first, for --spawn exit:n, the hunter into that
@@ -389,7 +399,7 @@ extern "C" void MH3_PlayerAreaExit(CpuContext* ctx) {
         TourStep(ctx, jump);
 
     // Arrived in the walk's next area: on to the one after it, or the walk
-    // is done (the line scripts time a run from, scripts/pgo/collect-pi.sh).
+    // is done.
     if (jump.exitArea >= 0 && jump.done && jump.exitChecks >= kExitSettle) {
         const CpuContext saved = *ctx;
         const int8_t area = int8_t(GuestCall{ctx}.Call<GetNowAreaNumber>());
@@ -400,8 +410,12 @@ extern "C" void MH3_PlayerAreaExit(CpuContext* ctx) {
             jump.exitArea = jump.exitPath.empty() ? -1 : jump.exitPath.front();
             jump.exitChecks = 0;
 
-            if (jump.exitArea < 0)
+            if (jump.exitArea < 0) {
                 std::fprintf(stderr, "MH3 field jump: the hunter walked to %s\n", AreaText(area).c_str());
+#ifdef __vita__
+                NotifyVitaPgoSceneReady();
+#endif
+            }
         }
     }
 

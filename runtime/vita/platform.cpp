@@ -8,6 +8,10 @@
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/power.h>
 #include <psp2/appmgr.h>
+#ifdef MH3_PGO_GENERATE
+#include <psp2/io/fcntl.h>
+#include <atomic>
+#endif
 #include <csignal>
 #include <cstdio>
 #include <unwind.h>
@@ -49,7 +53,99 @@ void ReportAbort(int) {
     _Unwind_Backtrace(PrintFrame, &frames);
     std::signal(SIGABRT, SIG_DFL);
 }
+
+#ifdef MH3_PGO_GENERATE
+extern "C" {
+uint64_t __llvm_profile_get_size_for_buffer(void);
+int __llvm_profile_write_buffer(char* buffer);
+}
+
+std::atomic<uint64_t> pgoReadyTime{0};
+uint64_t pgoStartTime = 0;
+
+void DumpVitaPgoProfileAndExit(const char* path) {
+    const uint64_t size = __llvm_profile_get_size_for_buffer();
+    if (!size) {
+        std::fprintf(stderr, "MH3 pgo: empty profile buffer\n");
+        sceKernelExitProcess(1);
+    }
+
+    const unsigned aligned = unsigned((size + 0xFFFu) & ~uint64_t(0xFFFu));
+    const SceUID block = sceKernelAllocMemBlock("mh3-pgo", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, aligned, nullptr);
+    void* base = nullptr;
+    if (block < 0 || sceKernelGetMemBlockBase(block, &base) < 0 || !base) {
+        std::fprintf(stderr, "MH3 pgo: failed to allocate %lu bytes (block 0x%08x)\n", static_cast<unsigned long>(aligned), unsigned(block));
+        sceKernelExitProcess(1);
+    }
+
+    const int rc = __llvm_profile_write_buffer(static_cast<char*>(base));
+    if (rc != 0) {
+        std::fprintf(stderr, "MH3 pgo: __llvm_profile_write_buffer failed (%d)\n", rc);
+        sceKernelFreeMemBlock(block);
+        sceKernelExitProcess(1);
+    }
+
+    const SceUID fd = sceIoOpen(path, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
+    if (fd < 0) {
+        std::fprintf(stderr, "MH3 pgo: sceIoOpen(%s) failed (0x%08x)\n", path, unsigned(fd));
+        sceKernelFreeMemBlock(block);
+        sceKernelExitProcess(1);
+    }
+
+    const char* bytes = static_cast<const char*>(base);
+    uint64_t written = 0;
+    while (written < size) {
+        const unsigned chunk = unsigned(std::min<uint64_t>(size - written, 256u * 1024u));
+        const int n = sceIoWrite(fd, bytes + written, chunk);
+        if (n <= 0) {
+            std::fprintf(stderr, "MH3 pgo: sceIoWrite(%s) failed at %lu/%lu (%d)\n", path, static_cast<unsigned long>(written), static_cast<unsigned long>(size), n);
+            sceIoClose(fd);
+            sceKernelFreeMemBlock(block);
+            sceKernelExitProcess(1);
+        }
+        written += uint64_t(n);
+    }
+
+    sceIoClose(fd);
+    sceKernelFreeMemBlock(block);
+    std::fprintf(stderr, "MH3 pgo: wrote %s (%lu bytes)\n", path, static_cast<unsigned long>(written));
+    std::fflush(stderr);
+    sceKernelExitProcess(0);
+}
+
+void TickVitaPgo(uint64_t now) {
+    const char* outPath = std::getenv("MH3_PGO_OUT");
+    if (!outPath || !*outPath)
+        return;
+
+    if (!pgoStartTime)
+        pgoStartTime = now;
+
+    const char* secsEnv = std::getenv("MH3_PGO_SECONDS");
+    const uint64_t activeUs = uint64_t(secsEnv && *secsEnv ? std::strtoul(secsEnv, nullptr, 10) : 20ul) * 1000000ull;
+    const char* maxEnv = std::getenv("MH3_PGO_MAX_SECONDS");
+    const uint64_t maxUs = uint64_t(maxEnv && *maxEnv ? std::strtoul(maxEnv, nullptr, 10) : 150ul) * 1000000ull;
+    const char* immediateEnv = std::getenv("MH3_PGO_IMMEDIATE");
+    if (immediateEnv && *immediateEnv && *immediateEnv != '0') {
+        uint64_t expected = 0;
+        pgoReadyTime.compare_exchange_strong(expected, now, std::memory_order_relaxed);
+    }
+
+    const uint64_t readyAt = pgoReadyTime.load(std::memory_order_relaxed);
+    if ((readyAt && now >= readyAt && now - readyAt >= activeUs) || (now - pgoStartTime >= maxUs))
+        DumpVitaPgoProfileAndExit(outPath);
+}
+#endif
 } // namespace
+
+#ifdef MH3_PGO_GENERATE
+void NotifyVitaPgoSceneReady() {
+    uint64_t expected = 0;
+    const uint64_t now = sceKernelGetProcessTimeWide();
+    if (pgoReadyTime.compare_exchange_strong(expected, now, std::memory_order_relaxed))
+        std::fprintf(stderr, "MH3 pgo: scene ready\n");
+}
+#endif
 
 void InitializeVitaPlatform(int& argc, char**& argv) {
     aurora::pin_current_thread(aurora::ThreadRole::Game);
@@ -140,6 +236,9 @@ void ReportVitaMemory() {
         return;
 
     last = now;
+#ifdef MH3_PGO_GENERATE
+    TickVitaPgo(now);
+#endif
     static bool budgetAvailable = true;
 
     if (budgetAvailable) {
@@ -157,8 +256,10 @@ void ReportVitaMemory() {
             peakPhycont = std::max(peakPhycont, phycont);
             std::fprintf(stderr, "MH3 Vita budget: main %.2f MiB, sampled peak %.2f MiB; CDRAM %.2f MiB, sampled peak %.2f MiB; phycont %.2f MiB, sampled peak %.2f MiB\n", main / 1048576.0,
                          peakMain / 1048576.0, cdram / 1048576.0, peakCdram / 1048576.0, phycont / 1048576.0, peakPhycont / 1048576.0);
+#ifndef MH3_PGO_GENERATE
             if (main >= 365000000)
                 MH3_THROW(std::runtime_error("Vita main RAM exceeds the 365 MB port limit"));
+#endif
 
             return;
         }

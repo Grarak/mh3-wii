@@ -24,12 +24,11 @@ Release builds (`MH3_DEVELOPMENT=OFF`) of the Vita and Linux targets use:
 
 Source-based profiles match functions by name and a hash of their source
 structure, not by target, and local functions are named by their file's
-basename. A profile collected on arm32 Linux therefore applies to the
-Vita build's shared code (the translated game, the runtime's ports and
-Aurora's common code) from any checkout path. Code only one target compiles
-(the GLES or GXM renderer, the Vita platform layer) has no record and keeps
-the plain optimization. Development and release builds compile different
-code, so a release build takes a profile from a release build.
+basename. The checked-in profile is collected directly on a PS Vita (covering
+the translated game, the runtime's ports, the GXM renderer, and the Vita
+platform layer), and its shared functions also apply to arm32/arm64 Linux
+release builds from any checkout path. Development and release builds compile
+different code, so a release build takes a profile from a release build.
 
 ## Why
 
@@ -54,15 +53,23 @@ records whose source changed are ignored without a warning, so refresh it
 after larger changes.
 
 ```sh
-# The armhf profile runtime, once per compiler version (compiler-rt).
+# Option A: collect directly on a PS Vita (covers GXM and the Vita layer too).
+# Build libclang_rt.profile-vita.a from compiler-rt for the matching Clang
+# version, then build an instrumented Vita release binary (skips ThinLTO and
+# inline runtime/include/ helpers and builds at -Oz so .text fits in VitaOS's
+# code segment while keeping identical frontend AST hashes):
+MH3_VITA_BUILD_DIR=build/vita-pgo \
+  MH3_EXTRA_CMAKE_ARGS="-DMH3_PGO_GENERATE=ON -DMH3_PGO_RUNTIME=/path/to/libclang_rt.profile-vita.a" \
+  ./scripts/build-vita.sh
+# Launch each scene on the Vita with MH3_PGO_OUT=host0:/pgo/run.profraw and
+# MH3_PGO_SECONDS=20 (it dumps the profile buffer and exits cleanly once the
+# active scene finishes), then merge:
+
+# Option B: collect on arm32 Linux (uses -fprofile-continuous).
 scripts/docker-build.sh ./scripts/build-pgo-runtime.sh
-
-# The instrumented arm32 release build.
 MH3_BUILD_DIR=build/linux-arm32-pgogen-rel scripts/docker-build.sh env \
-  MH3_EXTRA_CMAKE_ARGS="-DMH3_DEVELOPMENT=OFF -DMH3_PGO_GENERATE=ON -DMH3_PGO_RUNTIME=$PWD/build/pgo/libclang_rt.profile-armhf.a" \
+  MH3_EXTRA_CMAKE_ARGS="-DMH3_DEVELOPMENT=OFF -DMH3_PGO_GENERATE=ON -DMH3_PGO_RUNTIME=$PWD/build/pgo/libclang_rt.profile-armhf.a -DMH3_BUILD_VITA_TEXTURE_PACKER=OFF" \
   ./scripts/build-aurora.sh
-
-# On an ARMv7 or ARMv8 Linux machine: one profile per run.
 LLVM_PROFILE_FILE=out/run-%c%p.profraw ./MH3 --quest 19001 --area 1 ...
 
 # Every run weighted the same, then packed for the repository.
@@ -70,15 +77,19 @@ llvm-profdata-21 merge -o mh3-release.profdata out/*.profraw
 tar --owner=0 --group=0 --mtime=@0 -cf - mh3-release.profdata | zstd -19 > pgo/mh3-release.profdata.tar.zst
 ```
 
-`MH3_PGO_GENERATE` instruments in continuous mode (`-fprofile-continuous`),
-so a run that is killed still leaves its profile. Scripted input
-(`MH3_INPUT`) and `--quest-monster` are in every build for these runs.
+On Linux, `MH3_PGO_GENERATE` instruments in continuous mode
+(`-fprofile-continuous`), so a killed run still leaves its profile. On the
+Vita, `MH3_PGO_OUT` and `MH3_PGO_SECONDS` dump the buffer via
+`__llvm_profile_write_buffer` after the scene finishes and exit cleanly.
+Scripted input (`MH3_INPUT`) and `--quest-monster` are in every build for
+these runs.
 
-The checked-in profile covers every map (a quest on it, an area other than
-the base camp, the hunter running in circles while the camera turns, 5 s),
-every large monster the arenas hold (in the pit, waiting for it to attack,
-20 s), Alatreon after its intro, Jhen Mohran and Ceadeus (20 s each). Every
-run has weight 1, so a 20 s run counts for more than a 5 s one.
+The checked-in profile covers Moga Village, every field map (a quest on it, an
+area other than the base camp, the hunter running in circles while the camera
+turns, 5 s), Flooded Forest area 6 underwater (15 s), all 12 large monsters in
+the Land Arena pit and all 3 Water Arena quests (20 s each), plus Alatreon,
+Jhen Mohran, and Ceadeus (20 s each). Every run has weight 1, so a 20 s run
+counts for more than a 5 s one.
 
 ## Applying it to another Wii game
 
