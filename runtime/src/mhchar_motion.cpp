@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <optional>
 #include <vector>
 #include <cmath>
 #include <unordered_map>
@@ -170,20 +171,34 @@ double Spend(uint32_t address, Partial& partial, double time) {
     return count > 0 ? 0 : time;
 }
 
+// Translation of a ChrAnmResult, or empty when the animation does not animate
+// the node (flags == 0): ResultTranslation only zeros the output on flag 0x40
+// and would otherwise read uninitialized stack bytes from `result`.
+std::optional<std::array<float, 3>> TranslationOf(GuestCall& game, uint32_t evaluated, uint32_t out) {
+    if (Memory::Read32(evaluated) == 0)
+        return std::nullopt;
+
+    game.Call<ResultTranslation>({evaluated, out});
+    return std::array<float, 3>{F32(out), F32(out + 4), F32(out + 8)};
+}
+
 // The root node's translation in channel animation `anim` at `frame`, through
 // the guest's result buffer `result` and VEC3 `out`; leaves the frame set.
-std::array<float, 3> RootAt(GuestCall& game, uint32_t self, uint32_t anim, float frame, uint32_t result, uint32_t out) {
+std::optional<std::array<float, 3>> RootAt(GuestCall& game, uint32_t self, uint32_t anim, float frame, uint32_t result, uint32_t out) {
     game.Virtual<kSetFrame>(anim, {}, {frame});
     const uint32_t evaluated = game.Virtual<kGetResult>(anim, {result, Memory::Read32(self + kRootNode)});
-    game.Call<ResultTranslation>({evaluated, out});
-    return {F32(out), F32(out + 4), F32(out + 8)};
+    return TranslationOf(game, evaluated, out);
 }
 
 // 0x800E1D2C (MHcharRootMotionDelta): the channel's root translation at `to`
-// minus at `from` (zero without an animation), the channel's frame restored.
-// `known` is the translation at `from` when the caller has it.
-std::array<float, 3> RootDelta(GuestCall& game, uint32_t self, uint32_t anim, float from, float to, uint32_t result, uint32_t out, const std::array<float, 3>* known, std::array<float, 3>* atTo) {
+// minus at `from` (zero without an animation or when the root node is
+// unbound), the channel's frame restored. `known` is the translation at `from`
+// when the caller has it; `atTo` receives the valid sample at `to` (or empty).
+std::array<float, 3> RootDelta(GuestCall& game, uint32_t self, uint32_t anim, float from, float to, uint32_t result, uint32_t out, const std::array<float, 3>* known, std::optional<std::array<float, 3>>* atTo) {
     game.Call<InitAnmResult>({result});
+
+    if (atTo)
+        atTo->reset();
 
     if (Memory::Read32(anim) == kAnmObjChrResVtable) {
         // Setting an AnmObjChrRes's frame re-evaluates its whole result cache,
@@ -191,29 +206,38 @@ std::array<float, 3> RootDelta(GuestCall& game, uint32_t self, uint32_t anim, fl
         // root alone at each end gives the same translation.
         const uint32_t root = Memory::Read32(self + kRootNode);
         const auto at = [&](float frame) {
-            game.Call<ResultTranslation>({AnmObjChrResResultAt(game, anim, result, root, frame), out});
-            return std::array<float, 3>{F32(out), F32(out + 4), F32(out + 8)};
+            return TranslationOf(game, AnmObjChrResResultAt(game, anim, result, root, frame), out);
         };
 
-        const std::array<float, 3> a = known ? *known : at(from);
-        const std::array<float, 3> b = at(to);
+        const std::optional<std::array<float, 3>> a = known ? std::optional<std::array<float, 3>>{*known} : at(from);
+
+        if (!a)
+            return {};
+
+        const std::optional<std::array<float, 3>> b = at(to);
+
+        if (!b)
+            return {};
 
         if (atTo)
-            *atTo = b;
+            *atTo = *b;
 
-        return {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+        return {(*b)[0] - (*a)[0], (*b)[1] - (*a)[1], (*b)[2] - (*a)[2]};
     }
 
     game.Virtual<kGetFrame>(anim);
     const float frame = game.F1();
-    const std::array<float, 3> a = known ? *known : RootAt(game, self, anim, from, result, out);
-    const std::array<float, 3> b = RootAt(game, self, anim, to, result, out);
+    const std::optional<std::array<float, 3>> a = known ? std::optional<std::array<float, 3>>{*known} : RootAt(game, self, anim, from, result, out);
+    const std::optional<std::array<float, 3>> b = a ? RootAt(game, self, anim, to, result, out) : std::nullopt;
+    game.Virtual<kSetFrame>(anim, {}, {frame});
+
+    if (!a || !b)
+        return {};
 
     if (atTo)
-        *atTo = b;
+        *atTo = *b;
 
-    game.Virtual<kSetFrame>(anim, {}, {frame});
-    return {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+    return {(*b)[0] - (*a)[0], (*b)[1] - (*a)[1], (*b)[2] - (*a)[2]};
 }
 
 // 0x800E1C90 (MHcharChannelAnim): channel i's animation, or 0. The channel set
@@ -448,9 +472,9 @@ static void MHcharRootMotionPort(CpuContext* ctx) {
         RootSample& root = state.roots[i];
         const float end = F32(channel(i, kEndFrame));
         const bool joined = root.anim == anim && root.end == end && std::fabs(root.frame - from) <= 1e-5f * std::max(1.0f, std::fabs(from));
-        std::array<float, 3> atTo;
+        std::optional<std::array<float, 3>> atTo;
         const std::array<float, 3> d = RootDelta(game, self, anim, from, to, rootResult, rootOut, joined ? &root.at : nullptr, &atTo);
-        root = {anim, to, end, atTo};
+        root = atTo ? RootSample{anim, to, end, *atTo} : RootSample{};
 
         for (uint32_t k = 0; k < 3; ++k)
             Memory::WriteFloat32(delta + k * 4, d[k]);
